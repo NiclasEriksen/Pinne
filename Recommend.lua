@@ -9,8 +9,8 @@
 -- Otherwise its icon glows above the button (above the active-totem icon if
 -- one is shown). Nothing is shown while the recommended totem is already down.
 --
--- In combat, debuffs on other units are secret, so Lua can't see them. As in
--- ShamanPower, the glow is drawn by the engine: an AuraContainer per unit
+-- In combat, debuffs on other units are secret, so Lua can't see them. So the
+-- glow is drawn by the engine: an AuraContainer per unit
 -- shows our art whenever that unit carries a matching debuff (poison/disease
 -- by dispel type), with no Lua reads. Lua only decides whether a
 -- recommendation is allowed to show at all (enabled, known, not already down).

@@ -1,6 +1,5 @@
 -- Pinne: totem data and state queries.
--- Detection approach mirrors ForeverTotems/ShamanPower: read all four slots via
--- GetTotemInfo on PLAYER_TOTEM_UPDATE (the event's slot argument is unreliable
+-- Reads all four slots via GetTotemInfo on PLAYER_TOTEM_UPDATE (the event's slot argument is unreliable
 -- on Forever) and guard against Midnight secret values in combat.
 local _, ns = ...
 

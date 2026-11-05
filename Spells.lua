@@ -3,7 +3,7 @@
 -- Everything is keyed by spell ID, never by name: on WoW: Forever some spell
 -- names are encrypted (GetSpellInfo returns nil for a real spell), and names
 -- collide (Flametongue Totem vs Flametongue Weapon). Rank lists are Forever's
--- own (it stops at the level 60 ranks); source: ShamanPower's SPCompat.lua.
+-- own (it stops at the level 60 ranks).
 -- Spells that don't exist on this client simply never report as known.
 local _, ns = ...
 

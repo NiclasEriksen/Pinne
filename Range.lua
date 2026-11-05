@@ -1,6 +1,6 @@
 -- Pinne: are you in range of your own totems?
 --
--- Approach from ShamanPower: a totem lands at the shaman's feet, so the
+-- A totem lands at the shaman's feet, so the
 -- player's position at the moment of the cast is the totem's position, and
 -- the distance from there is the range. Buff-based detection doesn't work in
 -- combat (auras are secret), while UnitPosition stays readable in the open

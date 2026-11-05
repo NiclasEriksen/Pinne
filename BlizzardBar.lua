@@ -4,7 +4,6 @@
 --    in Pinne, so casting Call of the Elements drops the same four totems.
 -- 2. Optionally hides the bar, since Pinne replaces it.
 --
--- Approach from ShamanPower (ShamanPowerTotemSets.lua, ShamanPowerBlizzardTotemBar.lua).
 -- Both touch protected Blizzard frames/actions, so they only run out of combat.
 local _, ns = ...
 local Spells = ns.Spells

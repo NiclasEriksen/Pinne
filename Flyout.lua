@@ -5,7 +5,7 @@
 -- Works in combat through secure snippets (SecureHandlerWrapScript): showing
 -- and hiding the flyout, and re-pointing the main button's spell, run in the
 -- game's restricted environment. Snippets were broken on early Forever builds
--- (fixed in 1.60.1.70009, per ShamanPower), so they are probed first; if they
+-- (fixed in 1.60.1.70009), so they are probed first; if they
 -- don't work the flyout falls back to out-of-combat only.
 local _, ns = ...
 local Widgets = ns.Widgets
