@@ -53,7 +53,16 @@ local function CreateSlotButton(index, slotInfo)
 	b:SetSize(BUTTON_SIZE, BUTTON_SIZE)
 	b.slot = slotInfo
 
-	b.icon = b:CreateTexture(nil, "BACKGROUND")
+	-- Empty-slot placeholder: the element's icon, greyed out. The live totem icon
+	-- sits on top of it; when no totem is down that texture is empty, so the
+	-- placeholder shows through without us having to test (possibly secret) state.
+	b.placeholder = b:CreateTexture(nil, "BACKGROUND", nil, 0)
+	b.placeholder:SetAllPoints()
+	b.placeholder:SetTexture(slotInfo.icon)
+	b.placeholder:SetDesaturated(true)
+	b.placeholder:SetAlpha(0.4)
+
+	b.icon = b:CreateTexture(nil, "BACKGROUND", nil, 1)
 	b.icon:SetAllPoints()
 
 	-- Default action button border
@@ -75,7 +84,7 @@ local function CreateSlotButton(index, slotInfo)
 
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if self.active and GameTooltip.SetTotem then
+		if (self.active or self.secret) and GameTooltip.SetTotem then
 			GameTooltip:SetTotem(self.slot.id)
 		else
 			local c = self.slot.color
@@ -105,23 +114,56 @@ bar:SetSize(PADDING * 2 + #buttons * BUTTON_SIZE + (#buttons - 1) * SPACING, BUT
 -- ---------------------------------------------------------------------------
 -- State
 -- ---------------------------------------------------------------------------
+local function SetIcon(b, icon)
+	-- SetTexture accepts secret values; pcall in case this client doesn't.
+	if not pcall(b.icon.SetTexture, b.icon, icon) then b.icon:SetTexture(nil) end
+end
+
 local function UpdateButton(b)
-	local info = Totems:GetSlotInfo(b.slot.id)
-	if info then
-		b.active = true
-		b.expires = info.startTime + info.duration
-		b.icon:SetTexture(info.icon or b.slot.icon)
-		b.icon:SetDesaturated(false)
-		b.icon:SetAlpha(1)
-		b.cooldown:SetCooldown(info.startTime, info.duration)
-	else
-		b.active = false
-		b.expires = nil
-		b.icon:SetTexture(b.slot.icon)
-		b.icon:SetDesaturated(true)
-		b.icon:SetAlpha(0.4)
+	local slot = b.slot.id
+	local state = Totems:Query(slot)
+	local d = Totems.HAS_DURATION_OBJECTS and Totems:GetSlotDuration(slot) or nil
+
+	b.secret = state.secret
+	b.active = state.active
+	b.expires = state.active and (state.startTime + state.duration) or nil
+
+	if state.active == false then
+		-- Known empty.
+		b.icon:SetTexture(nil)
 		b.cooldown:Clear()
+		Totems:UnbindCountdownText(b.timer)
 		b.timer:SetText("")
+		b.cooldown:SetHideCountdownNumbers(true)
+		return
+	end
+
+	SetIcon(b, state.icon)
+
+	-- Sweep: engine-drawn from the duration object when available (clears
+	-- itself when the slot is empty), else from readable numbers.
+	if d then
+		pcall(b.cooldown.SetCooldownFromDurationObject, b.cooldown, d, true)
+	elseif state.active then
+		b.cooldown:SetCooldown(state.startTime, state.duration)
+	else
+		b.cooldown:Clear()
+	end
+
+	-- Text: preferably written and coloured by the game from the duration
+	-- object (works in and out of combat). Fallbacks: our own text when the
+	-- values are readable, else the cooldown widget's built-in numbers.
+	b.engineText = false
+	if d and Totems:BindCountdownText(b.timer, d) then
+		b.engineText = true
+		b.cooldown:SetHideCountdownNumbers(true)
+	elseif state.active then
+		Totems:UnbindCountdownText(b.timer)
+		b.cooldown:SetHideCountdownNumbers(true)
+	else
+		Totems:UnbindCountdownText(b.timer)
+		b.timer:SetText("")
+		b.cooldown:SetHideCountdownNumbers(false)
 	end
 end
 
@@ -139,13 +181,9 @@ bar:SetScript("OnUpdate", function(_, elapsed)
 		if b.active then
 			local remaining = b.expires - now
 			if remaining > 0 then
-				b.timer:SetText(Totems.FormatTime(remaining))
-				if remaining <= 5 then
-					b.timer:SetTextColor(1, 0.2, 0.2)
-				elseif remaining <= 10 then
-					b.timer:SetTextColor(1, 0.82, 0)
-				else
-					b.timer:SetTextColor(1, 1, 1)
+				if not b.engineText then
+					b.timer:SetText(Totems.FormatTime(remaining))
+					b.timer:SetTextColor(unpack(Totems.GetTimeColor(remaining)))
 				end
 			else
 				UpdateButton(b)

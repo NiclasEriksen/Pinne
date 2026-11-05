@@ -18,25 +18,138 @@ Totems.SLOTS = {
 -- Default display order on the bar (by slot id).
 Totems.ORDER = { 2, 1, 3, 4 }
 
--- Returns a table describing the totem in a slot, or nil if empty/unknown.
--- { name, startTime, duration, icon, remaining }
-function Totems:GetSlotInfo(slot)
-	if not GetTotemInfo then return nil end
+-- Engine timer pipeline (Midnight API, present on Forever): the game hands us a
+-- duration object for a totem slot and draws sweeps/text from it itself, so it
+-- keeps working in combat when GetTotemInfo's values are secret.
+Totems.HAS_DURATION_OBJECTS = GetTotemDuration ~= nil
+	and CreateFrame("Cooldown").SetCooldownFromDurationObject ~= nil
+
+-- Duration object for a slot, or nil. Safe to call in combat; the object may
+-- wrap secret values, so only pass it to widget APIs, never inspect it.
+function Totems:GetSlotDuration(slot)
+	if not GetTotemDuration then return nil end
+	local ok, d = pcall(GetTotemDuration, slot)
+	if ok then return d end
+	return nil
+end
+
+-- Reads a slot. Returns a state table:
+--   secret     true when the values cannot be inspected (combat restriction)
+--   active     true/false when readable; nil when secret
+--   icon       texture (may be secret; only pass to SetTexture)
+--   name, startTime, duration, remaining  (only when readable and active)
+function Totems:Query(slot)
+	local state = { secret = false, active = false }
+	if not GetTotemInfo then return state end
 	local ok, haveTotem, name, startTime, duration, icon = pcall(GetTotemInfo, slot)
-	if not ok then return nil end
+	if not ok then return state end
+	state.icon = icon
 	if ns.IsSecret(haveTotem) or ns.IsSecret(startTime) or ns.IsSecret(duration) then
-		return nil -- unreadable in combat on Midnight-restricted clients
+		state.secret = true
+		state.active = nil
+		return state
 	end
-	if not haveTotem or not duration or duration <= 0 then return nil end
+	if not haveTotem or not duration or duration <= 0 then return state end
 	local remaining = (startTime + duration) - GetTime()
-	if remaining <= 0 then return nil end
-	return {
-		name = name,
-		startTime = startTime,
-		duration = duration,
-		icon = icon,
-		remaining = remaining,
-	}
+	if remaining <= 0 then return state end
+	state.active = true
+	state.name = name
+	state.startTime = startTime
+	state.duration = duration
+	state.remaining = remaining
+	return state
+end
+
+-- Countdown text the game writes into a FontString from a duration object
+-- (C_DurationUtil text binding). Returns a binder or nil if unsupported.
+local formatter
+local function GetFormatter()
+	if formatter ~= nil then return formatter or nil end
+	formatter = false
+	local S = C_StringUtil
+	if not (S and S.CreateNumericRuleFormatter) then return nil end
+	local ok, f = pcall(S.CreateNumericRuleFormatter)
+	if not (ok and f and f.AddBreakpoint) then return nil end
+	local R = Enum and Enum.NumericRuleFormatRounding or {}
+	local down = R.Down or 2
+	if not pcall(f.AddBreakpoint, f, { threshold = 0, step = 1, rounding = down, format = "%d" }) then return nil end
+	pcall(f.AddBreakpoint, f, { threshold = 60, format = "%d:%02d",
+		components = { { div = 60, step = 1, rounding = down }, { mod = 60, step = 1, rounding = down } } })
+	formatter = f
+	return f
+end
+
+-- Countdown colour thresholds (seconds remaining).
+Totems.WARN_SECONDS = 10   -- yellow at or below
+Totems.URGENT_SECONDS = 5  -- red at or below
+Totems.COLORS = {
+	normal = { 1, 1, 1 },
+	warn   = { 1, 0.82, 0 },
+	urgent = { 1, 0.2, 0.2 },
+}
+
+function Totems.GetTimeColor(remaining)
+	local c = Totems.COLORS
+	if remaining <= Totems.URGENT_SECONDS then return c.urgent end
+	if remaining <= Totems.WARN_SECONDS then return c.warn end
+	return c.normal
+end
+
+-- The same thresholds as a step curve over RemainingDuration, so the game can
+-- colour engine-written text even when the remaining time is secret. A step
+-- curve takes the colour of the last point at or below the input; the small
+-- offsets make "at or below N seconds" inclusive like GetTimeColor.
+local colorCurve
+local function GetColorCurve()
+	if colorCurve ~= nil then return colorCurve or nil end
+	colorCurve = false
+	local CU = C_CurveUtil
+	if not (CU and CU.CreateColorCurve and CreateColor) then return nil end
+	local ok, curve = pcall(CU.CreateColorCurve)
+	if not (ok and curve) then return nil end
+	pcall(curve.SetType, curve, Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step or 1)
+	local c = Totems.COLORS
+	local eps = 0.0001
+	if not (pcall(curve.AddPoint, curve, 0, CreateColor(c.urgent[1], c.urgent[2], c.urgent[3], 1))
+		and pcall(curve.AddPoint, curve, Totems.URGENT_SECONDS + eps, CreateColor(c.warn[1], c.warn[2], c.warn[3], 1))
+		and pcall(curve.AddPoint, curve, Totems.WARN_SECONDS + eps, CreateColor(c.normal[1], c.normal[2], c.normal[3], 1))) then
+		return nil
+	end
+	colorCurve = curve
+	return curve
+end
+
+function Totems:BindCountdownText(fontString, d)
+	local D = C_DurationUtil
+	if not (fontString and d and D and D.CreateDurationTextBinding) then return false end
+	local binding = fontString.pinneBinding
+	if binding == nil then
+		local ok, made = pcall(D.CreateDurationTextBinding)
+		if ok and made and pcall(made.SetFontString, made, fontString) then
+			if made.SetExpiredText then pcall(made.SetExpiredText, made, "") end
+			local f = GetFormatter()
+			if f and made.SetFormatter then pcall(made.SetFormatter, made, f) end
+			local curve = GetColorCurve()
+			local prop = Enum and Enum.DurationTextBindingProperty
+				and Enum.DurationTextBindingProperty.RemainingDuration
+			if curve and prop and made.SetTextColorCurve then
+				pcall(made.SetTextColorCurve, made, curve, prop)
+			end
+			binding = made
+		else
+			binding = false
+		end
+		fontString.pinneBinding = binding
+	end
+	if not binding then return false end
+	if not pcall(binding.SetDuration, binding, d) then return false end
+	pcall(binding.SetEnabled, binding, true)
+	return true
+end
+
+function Totems:UnbindCountdownText(fontString)
+	local binding = fontString and fontString.pinneBinding
+	if binding then pcall(binding.SetEnabled, binding, false) end
 end
 
 -- Shared format for remaining time.
@@ -48,4 +161,4 @@ function Totems.FormatTime(sec)
 end
 
 -- TODO: totem spell database (per element), cooldown tracking
--- (C_Spell.GetSpellCooldown), and party range checks.
+-- (C_Spell.GetSpellCooldownDuration), and party range checks.
