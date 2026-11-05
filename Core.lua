@@ -19,7 +19,17 @@ ns.defaults = {
 			locked = false,
 			scale = 1.0,
 			point = "CENTER", relativePoint = "CENTER", x = 0, y = -180,
+			showBackground = false,
+			decorated = true, -- button borders
+			spacing = 6, -- pixels between buttons
 		},
+		hideBlizzardBar = true,  -- hide Blizzard's totem bar (MultiCastActionBarFrame)
+		syncTotemSet = true,     -- program Call of the Elements with Pinne's totems
+		-- Totem cast by each slot's button: [slot] = rank 1 spell ID (1=Fire 2=Earth 3=Water 4=Air)
+		assigned = { [1] = 3599, [2] = 8071, [3] = 5394, [4] = 8512 },
+		showRange = true,
+		-- Recommended totems: glow when a totem is needed right now.
+		recommend = { fear = true, poison = true, disease = true },
 	},
 }
 
@@ -50,6 +60,21 @@ function ns.IsSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v) or false
 end
 
+local _, playerClass = UnitClass("player")
+ns.isShaman = playerClass == "SHAMAN"
+
+-- Secure frames can't be changed in combat. Run fn now, or once combat ends.
+-- Calls with the same key replace each other, so only the latest runs.
+local deferred, deferredOrder = {}, {}
+function ns:RunOutOfCombat(key, fn)
+	if not InCombatLockdown() then
+		fn()
+		return
+	end
+	if not deferred[key] then table.insert(deferredOrder, key) end
+	deferred[key] = fn
+end
+
 -- ---------------------------------------------------------------------------
 -- Events: modules call ns:RegisterEvent(event, handler) where handler(event, ...)
 -- ---------------------------------------------------------------------------
@@ -59,7 +84,8 @@ local handlers = {}
 function ns:RegisterEvent(event, handler)
 	if not handlers[event] then
 		handlers[event] = {}
-		eventFrame:RegisterEvent(event)
+		-- pcall: some events don't exist on every client.
+		pcall(eventFrame.RegisterEvent, eventFrame, event)
 	end
 	table.insert(handlers[event], handler)
 end
@@ -69,6 +95,16 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
 	if not list then return end
 	for i = 1, #list do
 		list[i](event, ...)
+	end
+end)
+
+ns:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+	local order = deferredOrder
+	deferredOrder = {}
+	for _, key in ipairs(order) do
+		local fn = deferred[key]
+		deferred[key] = nil
+		if fn then fn() end
 	end
 end)
 
@@ -82,7 +118,15 @@ ns:RegisterEvent("ADDON_LOADED", function(_, name)
 	PinneCharDB = ApplyDefaults(PinneCharDB or {}, ns.defaults.char)
 	ns.db = PinneDB
 	ns.char = PinneCharDB
-	for _, fn in ipairs(initCallbacks) do fn() end
+	-- Each module starts independently: one failing must not stop the rest
+	-- (e.g. the settings page must still register if the bar is broken).
+	for _, fn in ipairs(initCallbacks) do
+		local ok, err = pcall(fn)
+		if not ok then
+			ns:Print("|cffff4040a module failed to start:|r %s", tostring(err))
+			geterrorhandler()(err)
+		end
+	end
 end)
 
 -- ---------------------------------------------------------------------------
@@ -97,6 +141,12 @@ SlashCmdList.PINNE = function(msg)
 		ns.TotemBar:ResetPosition()
 	elseif msg == "minimap" then
 		ns.Minimap:SetShown(ns.db.minimap.hide)
+	elseif msg == "fear" then
+		local npcs, encounters = ns.FearWatch:LearnedCounts()
+		ns:Print("learned fear casters: %d mobs, %d boss encounters. |cffffffff/pinne fear reset|r forgets them.", npcs, encounters)
+	elseif msg == "fear reset" then
+		ns.FearWatch:Forget()
+		ns:Print("forgot all learned fear casters.")
 	else
 		ns.Settings:Toggle()
 	end

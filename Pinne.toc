@@ -9,6 +9,13 @@
 
 Core.lua
 Totems.lua
+Spells.lua
+Range.lua
+Widgets.lua
+Flyout.lua
 TotemBar.lua
+BlizzardBar.lua
+FearWatch.lua
+Recommend.lua
 Minimap.lua
 Settings.lua

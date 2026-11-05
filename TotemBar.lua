@@ -1,16 +1,27 @@
--- Pinne: the totem bar. Four action-button styled slots, one per element.
+-- Pinne: the totem bar. One secure button per element.
+--   Left-click / keybind: cast the totem assigned to that element
+--   Right-click:          dismiss that element's totem
+--   Mouseover:            flyout with the element's totems (Flyout.lua)
+-- Each button shows the spell's cooldown (sweep), the active totem's lifetime
+-- (bar under the button + countdown text), mana and range tints. When the
+-- active totem isn't the assigned one, it's shown in a small "active" icon
+-- above the button instead, and the button shows the assigned totem.
 local _, ns = ...
-local Totems = ns.Totems
+local Totems, Spells, Range, Widgets, Flyout = ns.Totems, ns.Spells, ns.Range, ns.Widgets, ns.Flyout
 
 local TotemBar = {}
 ns.TotemBar = TotemBar
 
 local BUTTON_SIZE = 36
-local SPACING = 6
+local ACTIVE_SIZE = 24
+local DEFAULT_SPACING = 6
 local PADDING = 8
+local LIFEBAR_HEIGHT = 4
+local EMPTY_ALPHA = 0.5 -- assigned totem icon while it isn't down
 
 -- ---------------------------------------------------------------------------
--- Container (styled like the default UI's dialog boxes when unlocked)
+-- Container. Holds secure buttons, so it can't be moved, scaled or shown in
+-- combat: all of that goes through ns:RunOutOfCombat.
 -- ---------------------------------------------------------------------------
 local bar = CreateFrame("Frame", "PinneTotemBar", UIParent, "BackdropTemplate")
 bar:SetClampedToScreen(true)
@@ -23,16 +34,11 @@ bar:SetBackdrop({
 	tile = true, tileSize = 16, edgeSize = 16,
 	insets = { left = 4, right = 4, top = 4, bottom = 4 },
 })
-bar:SetBackdropColor(0, 0, 0, 0.6)
-bar:SetBackdropBorderColor(TOOLTIP_DEFAULT_COLOR.r, TOOLTIP_DEFAULT_COLOR.g, TOOLTIP_DEFAULT_COLOR.b)
 TotemBar.frame = bar
 
-bar.label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-bar.label:SetPoint("BOTTOM", bar, "TOP", 0, 2)
-bar.label:SetText("Pinne")
-
+-- Drag by the bar's edge (not the buttons: dragging those would cast).
 bar:SetScript("OnDragStart", function(self)
-	if not ns.char.bar.locked then self:StartMoving() end
+	if not ns.char.bar.locked and not InCombatLockdown() then self:StartMoving() end
 end)
 bar:SetScript("OnDragStop", function(self)
 	self:StopMovingOrSizing()
@@ -42,164 +48,374 @@ bar:SetScript("OnDragStop", function(self)
 end)
 
 -- ---------------------------------------------------------------------------
--- Slot buttons
--- NOTE: plain Buttons for now. When casting is added these become
--- SecureActionButtonTemplate and layout changes must respect combat lockdown.
+-- Buttons
 -- ---------------------------------------------------------------------------
 local buttons = {}
+TotemBar.buttons = buttons
 
-local function CreateSlotButton(index, slotInfo)
-	local b = CreateFrame("Button", "PinneTotemButton" .. index, bar)
-	b:SetSize(BUTTON_SIZE, BUTTON_SIZE)
-	b.slot = slotInfo
+local function BindingCommand(b) return "CLICK " .. b:GetName() .. ":LeftButton" end
 
-	-- Empty-slot placeholder: the element's icon, greyed out. The live totem icon
-	-- sits on top of it; when no totem is down that texture is empty, so the
-	-- placeholder shows through without us having to test (possibly secret) state.
-	b.placeholder = b:CreateTexture(nil, "BACKGROUND", nil, 0)
-	b.placeholder:SetAllPoints()
-	b.placeholder:SetTexture(slotInfo.icon)
-	b.placeholder:SetDesaturated(true)
-	b.placeholder:SetAlpha(0.4)
+-- The totem a button casts: the assigned one if known, else the slot's first
+-- known totem, else nil.
+local function EffectiveSpell(slot)
+	local assigned = ns.char.assigned[slot]
+	if assigned and Spells:IsKnown(assigned) then return assigned end
+	return Spells:KnownForSlot(slot)[1]
+end
 
-	b.icon = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-	b.icon:SetAllPoints()
-
-	-- Default action button border
-	local normal = b:CreateTexture(nil, "ARTWORK")
-	normal:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-	normal:SetSize(BUTTON_SIZE * 64 / 36, BUTTON_SIZE * 64 / 36)
-	normal:SetPoint("CENTER", 0, -1)
-	b:SetNormalTexture(normal)
-	b:SetPushedTexture("Interface\\Buttons\\UI-Quickslot-Depress")
-	b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-
-	b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
-	b.cooldown:SetAllPoints()
-	b.cooldown:SetReverse(true)
-	b.cooldown:SetHideCountdownNumbers(true)
-
-	b.timer = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-	b.timer:SetPoint("BOTTOM", b, "BOTTOM", 0, 2)
-
-	b:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if (self.active or self.secret) and GameTooltip.SetTotem then
-			GameTooltip:SetTotem(self.slot.id)
+local function OnButtonEnter(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	if (self.active or self.secret) and not self.mismatch and GameTooltip.SetTotem then
+		GameTooltip:SetTotem(self.slot.id)
+	end
+	if GameTooltip:NumLines() == 0 then
+		if self.spellID then
+			GameTooltip:SetSpellByID(Spells:HighestKnownRank(self.spellID) or self.spellID)
 		else
 			local c = self.slot.color
 			GameTooltip:SetText(self.slot.name .. " Totem", c[1], c[2], c[3])
-			GameTooltip:AddLine("No totem active", 0.7, 0.7, 0.7)
+			GameTooltip:AddLine("No " .. self.slot.name:lower() .. " totems known", 0.7, 0.7, 0.7)
 		end
+	end
+	GameTooltip:AddLine(" ")
+	if self.spellID then
+		GameTooltip:AddLine("|cffffffffLeft-click:|r Cast " .. (Spells:GetName(self.spellID) or "totem"), 0.8, 0.8, 0.8)
+	end
+	GameTooltip:AddLine("|cffffffffRight-click:|r Dismiss totem", 0.8, 0.8, 0.8)
+	GameTooltip:Show()
+end
+
+-- Small icon above the button for an active totem that isn't the assigned one.
+-- Two parts: the visual (plain frame, shown/hidden freely, also in combat) and
+-- a secure click layer for right-click-to-dismiss. The click layer is
+-- protected, so it can only follow the visual out of combat; during combat it
+-- stays enabled above every button (see PLAYER_REGEN_DISABLED below).
+local function CreateActiveIcon(b)
+	local a = CreateFrame("Frame", nil, b)
+	a:SetSize(ACTIVE_SIZE, ACTIVE_SIZE)
+	a:SetPoint("BOTTOM", b, "TOP", 0, 4)
+	a:SetFrameLevel(b:GetFrameLevel() + 3) -- below the flyout (+10)
+	a.icon = a:CreateTexture(nil, "BACKGROUND")
+	a.icon:SetAllPoints()
+	a.border = a:CreateTexture(nil, "ARTWORK")
+	a.border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
+	a.border:SetSize(ACTIVE_SIZE * 64 / 36, ACTIVE_SIZE * 64 / 36)
+	a.border:SetPoint("CENTER", 0, -1)
+	a.timer = a:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+	a.timer:SetPoint("BOTTOM", a, "BOTTOM", 0, 1)
+	a:Hide()
+
+	local click = CreateFrame("Button", b:GetName() .. "Active", b, "SecureActionButtonTemplate")
+	click:SetSize(ACTIVE_SIZE, ACTIVE_SIZE)
+	click:SetPoint("BOTTOM", b, "TOP", 0, 4)
+	click:SetFrameLevel(b:GetFrameLevel() + 4)
+	click:RegisterForClicks("AnyUp", "AnyDown")
+	click:SetAttribute("type2", "destroytotem")
+	click:SetAttribute("totem-slot2", b.slot.id)
+	click:SetScript("OnEnter", function(self)
+		if not b.mismatch then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if GameTooltip.SetTotem then GameTooltip:SetTotem(b.slot.id) end
+		GameTooltip:AddLine("|cffffffffRight-click:|r Dismiss totem", 0.8, 0.8, 0.8)
 		GameTooltip:Show()
 	end)
+	click:SetScript("OnLeave", GameTooltip_Hide)
+	click:Hide()
+	b.activeClick = click
+	return a
+end
+
+local function CreateSlotButton(slotInfo)
+	local b = CreateFrame("Button", "PinneTotemButton" .. slotInfo.name, bar, "SecureActionButtonTemplate")
+	Widgets.SkinActionButton(b, BUTTON_SIZE)
+	b:RegisterForClicks("AnyUp", "AnyDown") -- the template picks one per ActionButtonUseKeyDown
+	b.slot = slotInfo
+
+	-- Right-click dismisses this element's totem (secure, works in combat).
+	b:SetAttribute("type2", "destroytotem")
+	b:SetAttribute("totem-slot2", slotInfo.id)
+
+	-- Icon layers. Bottom: the totem the button casts, dimmed. Top (b.icon from
+	-- SkinActionButton): the live totem; empty when none is down, so the dim one
+	-- shows through without testing (possibly secret) state.
+	b.placeholder = b:CreateTexture(nil, "BACKGROUND", nil, 0)
+	b.placeholder:SetAllPoints()
+
+	-- Totem lifetime: bar under the button plus countdown text.
+	b.lifeBar = CreateFrame("StatusBar", nil, b)
+	b.lifeBar:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -3)
+	b.lifeBar:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -3)
+	b.lifeBar:SetHeight(LIFEBAR_HEIGHT)
+	b.lifeBar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	b.lifeBar:SetStatusBarColor(unpack(slotInfo.color))
+	b.lifeBar:SetMinMaxValues(0, 1)
+	b.lifeBar.bg = b.lifeBar:CreateTexture(nil, "BACKGROUND")
+	b.lifeBar.bg:SetAllPoints()
+	b.lifeBar.bg:SetColorTexture(0, 0, 0, 0.6)
+	b.lifeBar:Hide()
+
+	-- Text above the cooldown swipe.
+	local overlay = CreateFrame("Frame", nil, b)
+	overlay:SetAllPoints()
+	overlay:SetFrameLevel(b.cooldown:GetFrameLevel() + 1)
+	b.timer = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+	b.timer:SetPoint("BOTTOM", b, "BOTTOM", 0, 2)
+	b.hotkey = overlay:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
+	b.hotkey:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -3)
+
+	b.activeIcon = CreateActiveIcon(b)
+
+	-- Insecure scripts before Flyout:Attach, which wraps OnEnter/OnLeave.
+	b:SetScript("PostClick", function(self, button)
+		if button == "LeftButton" then Range:MarkPending(self.slot.id, self.spellID) end
+	end)
+	b:SetScript("OnEnter", OnButtonEnter)
 	b:SetScript("OnLeave", GameTooltip_Hide)
 
-	-- Forward drags to the bar so the whole thing can be moved via any button.
-	b:RegisterForDrag("LeftButton")
-	b:SetScript("OnDragStart", function() bar:GetScript("OnDragStart")(bar) end)
-	b:SetScript("OnDragStop", function() bar:GetScript("OnDragStop")(bar) end)
+	local ok, err = pcall(Flyout.Attach, Flyout, b)
+	if not ok then
+		ns:Print("|cffff4040flyout unavailable for %s:|r %s", slotInfo.name, tostring(err))
+	end
 
+	_G["BINDING_NAME_" .. BindingCommand(b)] = "Cast " .. slotInfo.name .. " Totem"
 	return b
 end
 
 for i, slotId in ipairs(Totems.ORDER) do
-	local b = CreateSlotButton(i, Totems.SLOTS[slotId])
-	b:SetPoint("LEFT", bar, "LEFT", PADDING + (i - 1) * (BUTTON_SIZE + SPACING), 0)
-	buttons[i] = b
+	buttons[i] = CreateSlotButton(Totems.SLOTS[slotId])
+end
+BINDING_HEADER_PINNE = "Pinne"
+
+-- Positions the buttons with the configured spacing. Out of combat only.
+local function Layout(spacing)
+	for i, b in ipairs(buttons) do
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", bar, "TOPLEFT", PADDING + (i - 1) * (BUTTON_SIZE + spacing), -PADDING)
+	end
+	bar:SetSize(PADDING * 2 + #buttons * BUTTON_SIZE + (#buttons - 1) * spacing,
+		PADDING * 2 + BUTTON_SIZE + 3 + LIFEBAR_HEIGHT)
+end
+Layout(DEFAULT_SPACING)
+
+local function ButtonForSlot(slot)
+	for _, b in ipairs(buttons) do
+		if b.slot.id == slot then return b end
+	end
 end
 
-bar:SetSize(PADDING * 2 + #buttons * BUTTON_SIZE + (#buttons - 1) * SPACING, BUTTON_SIZE + PADDING * 2)
+-- ---------------------------------------------------------------------------
+-- Totem lifetime (engine timers; see Totems.lua)
+-- ---------------------------------------------------------------------------
+local Dir = Enum and Enum.StatusBarTimerDirection
+local Interp = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate
 
--- ---------------------------------------------------------------------------
--- State
--- ---------------------------------------------------------------------------
-local function SetIcon(b, icon)
-	-- SetTexture accepts secret values; pcall in case this client doesn't.
-	if not pcall(b.icon.SetTexture, b.icon, icon) then b.icon:SetTexture(nil) end
+local function ClearTimerText(fs)
+	Totems:UnbindCountdownText(fs)
+	fs:SetText("")
 end
 
-local function UpdateButton(b)
+local function UpdateTotem(b)
 	local slot = b.slot.id
 	local state = Totems:Query(slot)
 	local d = Totems.HAS_DURATION_OBJECTS and Totems:GetSlotDuration(slot) or nil
+	local a = b.activeIcon
 
 	b.secret = state.secret
 	b.active = state.active
+	b.duration = state.duration
 	b.expires = state.active and (state.startTime + state.duration) or nil
+	b.activeSpell = Totems:GetActiveSpell(slot, state)
+	b.mismatch = (b.activeSpell and b.spellID and b.activeSpell ~= b.spellID) and true or false
+	if not InCombatLockdown() then b.activeClick:SetShown(b.mismatch) end
 
 	if state.active == false then
 		-- Known empty.
 		b.icon:SetTexture(nil)
-		b.cooldown:Clear()
-		Totems:UnbindCountdownText(b.timer)
-		b.timer:SetText("")
-		b.cooldown:SetHideCountdownNumbers(true)
+		b.lifeBar:Hide()
+		ClearTimerText(b.timer)
+		ClearTimerText(a.timer)
+		a:Hide()
+		b.engineTimer, b.engineText, b.timerText = false, false, nil
 		return
 	end
 
-	SetIcon(b, state.icon)
-
-	-- Sweep: engine-drawn from the duration object when available (clears
-	-- itself when the slot is empty), else from readable numbers.
-	if d then
-		pcall(b.cooldown.SetCooldownFromDurationObject, b.cooldown, d, true)
-	elseif state.active then
-		b.cooldown:SetCooldown(state.startTime, state.duration)
+	-- Where the active totem is drawn: the button, or the small icon above it.
+	local target = b.mismatch and a or b
+	if b.mismatch then
+		b.icon:SetTexture(nil)
+		b.lifeBar:Hide()
+		ClearTimerText(b.timer)
+		a:Show()
 	else
-		b.cooldown:Clear()
+		ClearTimerText(a.timer)
+		a:Hide()
+	end
+	Widgets.SetIconSafe(target.icon, state.icon)
+	b.timerText = target.timer
+
+	-- Lifetime bar (button only): engine-driven when possible, else OnUpdate.
+	b.engineTimer = false
+	if not b.mismatch then
+		if d and Dir and b.lifeBar.SetTimerDuration then
+			b.engineTimer = pcall(b.lifeBar.SetTimerDuration, b.lifeBar, d, Interp, Dir.RemainingTime) and true or false
+		end
+		if not b.engineTimer then b.lifeBar:SetMinMaxValues(0, 1) end
+		b.lifeBar:SetShown(b.engineTimer or state.active)
 	end
 
-	-- Text: preferably written and coloured by the game from the duration
-	-- object (works in and out of combat). Fallbacks: our own text when the
-	-- values are readable, else the cooldown widget's built-in numbers.
+	-- Countdown text: written and coloured by the game when possible,
+	-- else our own (readable values only).
 	b.engineText = false
-	if d and Totems:BindCountdownText(b.timer, d) then
+	if d and Totems:BindCountdownText(target.timer, d) then
 		b.engineText = true
-		b.cooldown:SetHideCountdownNumbers(true)
-	elseif state.active then
-		Totems:UnbindCountdownText(b.timer)
-		b.cooldown:SetHideCountdownNumbers(true)
 	else
-		Totems:UnbindCountdownText(b.timer)
-		b.timer:SetText("")
-		b.cooldown:SetHideCountdownNumbers(false)
+		Totems:UnbindCountdownText(target.timer)
+		if not state.active then target.timer:SetText("") end
 	end
 end
 
-function TotemBar:Update()
-	for _, b in ipairs(buttons) do UpdateButton(b) end
+function TotemBar:UpdateTotems()
+	for _, b in ipairs(buttons) do UpdateTotem(b) end
+	if ns.Recommend then ns.Recommend:Update() end
 end
 
-local throttle = 0
-bar:SetScript("OnUpdate", function(_, elapsed)
-	throttle = throttle + elapsed
-	if throttle < 0.1 then return end
-	throttle = 0
-	local now = GetTime()
+-- ---------------------------------------------------------------------------
+-- Assigned spell
+-- ---------------------------------------------------------------------------
+-- Visual side: safe in combat.
+local function ApplySpellVisuals(b, spellID)
+	b.spellID = spellID
+	if spellID then
+		b.placeholder:SetTexture(Spells:GetIcon(spellID) or b.slot.icon)
+		b.placeholder:SetDesaturated(false)
+	else
+		b.placeholder:SetTexture(b.slot.icon)
+		b.placeholder:SetDesaturated(true)
+	end
+	b.placeholder:SetAlpha(EMPTY_ALPHA)
+	Widgets.ReapplyCrop(b.placeholder)
+	Flyout:UpdateSelection(b)
+	Widgets.UpdateSpellCooldown(b.cooldown, spellID)
+	UpdateTotem(b)
+end
+
+-- Secure side: out of combat only.
+local function ApplySpellAttributes(b)
+	b:SetAttribute("type1", b.spellID and "spell" or nil)
+	b:SetAttribute("spell1", b.spellID and Spells:GetCastValue(b.spellID) or nil)
+end
+
+function TotemBar:RefreshSpells()
+	ns:RunOutOfCombat("TotemBar:RefreshSpells", function()
+		for _, b in ipairs(buttons) do
+			ApplySpellVisuals(b, EffectiveSpell(b.slot.id))
+			ApplySpellAttributes(b)
+			Flyout:Refresh(b)
+		end
+		ns.BlizzardBar:SyncTotemSet()
+	end)
+end
+
+-- Assign a totem to a slot's button. In combat the flyout's secure snippet has
+-- already re-pointed the button's spell; here we only save it and update visuals.
+function TotemBar:Assign(slot, spellID)
+	ns.char.assigned[slot] = spellID
+	local b = ButtonForSlot(slot)
+	if not b then return end
+	if InCombatLockdown() then
+		if Flyout.secure then ApplySpellVisuals(b, spellID) end
+		self:RefreshSpells() -- deferred: makes attributes match the saved choice
+	else
+		ApplySpellVisuals(b, EffectiveSpell(slot))
+		ApplySpellAttributes(b)
+		ns.BlizzardBar:SyncTotemSet()
+	end
+	if ns.Recommend then ns.Recommend:Update() end
+	if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+-- ---------------------------------------------------------------------------
+-- Cooldowns, tints, keybind text
+-- ---------------------------------------------------------------------------
+function TotemBar:UpdateCooldowns()
 	for _, b in ipairs(buttons) do
-		if b.active then
-			local remaining = b.expires - now
-			if remaining > 0 then
-				if not b.engineText then
-					b.timer:SetText(Totems.FormatTime(remaining))
-					b.timer:SetTextColor(unpack(Totems.GetTimeColor(remaining)))
+		Widgets.UpdateSpellCooldown(b.cooldown, b.spellID)
+		Flyout:UpdateCooldowns(b)
+	end
+end
+
+local function UpdateTints(b)
+	Widgets.ApplyManaTint(b.placeholder, b.spellID)
+	-- Range: on whichever icon shows the live totem.
+	local live = b.mismatch and b.activeIcon.icon or b.icon
+	local other = b.mismatch and b.icon or b.activeIcon.icon
+	other:SetVertexColor(1, 1, 1)
+	if ns.char.showRange and Range:InRange(b.slot.id) == false then
+		live:SetVertexColor(unpack(Widgets.RANGE_TINT))
+	else
+		live:SetVertexColor(1, 1, 1)
+	end
+end
+
+local function UpdateHotkey(b)
+	local key = GetBindingKey(BindingCommand(b))
+	local text = ""
+	if key then
+		local ok, short = pcall(GetBindingText, key, true)
+		text = (ok and short) or key
+	end
+	b.hotkey:SetText(text)
+end
+
+function TotemBar:UpdateHotkeys()
+	for _, b in ipairs(buttons) do UpdateHotkey(b) end
+end
+
+-- ---------------------------------------------------------------------------
+-- Ticker: fallback timers (readable values only) and tints
+-- ---------------------------------------------------------------------------
+local textThrottle, tintThrottle = 0, 0
+bar:SetScript("OnUpdate", function(_, elapsed)
+	textThrottle = textThrottle + elapsed
+	tintThrottle = tintThrottle + elapsed
+
+	if textThrottle >= 0.1 then
+		textThrottle = 0
+		local now = GetTime()
+		for _, b in ipairs(buttons) do
+			if b.active then
+				local remaining = b.expires - now
+				if remaining > 0 then
+					if not b.engineText and b.timerText then
+						b.timerText:SetText(Totems.FormatTime(remaining))
+						b.timerText:SetTextColor(unpack(Totems.GetTimeColor(remaining)))
+					end
+					if not b.engineTimer and not b.mismatch then
+						b.lifeBar:SetValue(remaining / b.duration)
+					end
+				else
+					UpdateTotem(b)
 				end
-			else
-				UpdateButton(b)
 			end
 		end
+	end
+
+	if tintThrottle >= 0.2 then
+		tintThrottle = 0
+		for _, b in ipairs(buttons) do UpdateTints(b) end
 	end
 end)
 
 -- ---------------------------------------------------------------------------
--- Position / lock
+-- Position / lock / scale (out of combat only)
 -- ---------------------------------------------------------------------------
 function TotemBar:ApplyPosition()
-	local cfg = ns.char.bar
-	bar:ClearAllPoints()
-	bar:SetPoint(cfg.point, UIParent, cfg.relativePoint, cfg.x, cfg.y)
-	bar:SetScale(cfg.scale)
+	ns:RunOutOfCombat("TotemBar:ApplyPosition", function()
+		local cfg = ns.char.bar
+		bar:ClearAllPoints()
+		bar:SetPoint(cfg.point, UIParent, cfg.relativePoint, cfg.x, cfg.y)
+		bar:SetScale(cfg.scale)
+	end)
 end
 
 function TotemBar:ResetPosition()
@@ -209,15 +425,52 @@ function TotemBar:ResetPosition()
 	self:ApplyPosition()
 end
 
-function TotemBar:SetLocked(locked)
-	ns.char.bar.locked = locked
-	bar:EnableMouse(not locked)
-	-- Backdrop and label only visible while unlocked (for positioning).
-	local a = locked and 0 or 1
+function TotemBar:SetScale(scale)
+	ns.char.bar.scale = scale
+	self:ApplyPosition()
+end
+
+-- Background: purely the "Show background" option.
+local function ApplyBackground()
+	local a = ns.char.bar.showBackground and 1 or 0
 	bar:SetBackdropColor(0, 0, 0, 0.6 * a)
 	bar:SetBackdropBorderColor(TOOLTIP_DEFAULT_COLOR.r, TOOLTIP_DEFAULT_COLOR.g, TOOLTIP_DEFAULT_COLOR.b, a)
-	bar.label:SetShown(not locked)
+end
+
+-- While unlocked: a blue highlight showing the bar can be dragged (separate
+-- from the background, so the background option always does what it says).
+bar.moveOverlay = bar:CreateTexture(nil, "BORDER")
+bar.moveOverlay:SetAllPoints()
+bar.moveOverlay:SetColorTexture(0.1, 0.5, 0.8, 0.35)
+bar.moveOverlay:Hide()
+
+function TotemBar:SetLocked(locked)
+	ns.char.bar.locked = locked
+	bar.moveOverlay:SetShown(not locked)
+	ns:RunOutOfCombat("TotemBar:SetLocked", function()
+		bar:EnableMouse(not locked)
+	end)
 	if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+function TotemBar:SetShowBackground(show)
+	ns.char.bar.showBackground = show
+	ApplyBackground()
+end
+
+function TotemBar:SetDecorated(on)
+	ns.char.bar.decorated = on
+	for _, b in ipairs(buttons) do
+		Widgets.ApplyDecoration(on, b.border, b.icon, b.placeholder)
+		Widgets.ApplyDecoration(on, b.activeIcon.border, b.activeIcon.icon)
+		Flyout:ApplyDecoration(b, on)
+	end
+	if ns.Recommend then ns.Recommend:ApplyDecoration(on) end
+end
+
+function TotemBar:SetSpacing(spacing)
+	ns.char.bar.spacing = spacing
+	ns:RunOutOfCombat("TotemBar:Layout", function() Layout(spacing) end)
 end
 
 function TotemBar:IsLocked() return ns.char.bar.locked end
@@ -226,13 +479,37 @@ function TotemBar:IsLocked() return ns.char.bar.locked end
 -- Wiring
 -- ---------------------------------------------------------------------------
 ns:OnInit(function()
+	if not ns.isShaman then
+		bar:Hide()
+		return
+	end
 	TotemBar:ApplyPosition()
+	TotemBar:SetSpacing(ns.char.bar.spacing)
+	TotemBar:SetShowBackground(ns.char.bar.showBackground)
+	TotemBar:SetDecorated(ns.char.bar.decorated)
 	TotemBar:SetLocked(ns.char.bar.locked)
-	TotemBar:Update()
+	TotemBar:UpdateHotkeys()
 end)
 
-ns:RegisterEvent("PLAYER_ENTERING_WORLD", function() TotemBar:Update() end)
+ns:RegisterEvent("PLAYER_ENTERING_WORLD", function()
+	TotemBar:RefreshSpells() -- the spellbook is ready by now
+	TotemBar:UpdateTotems()
+end)
+ns:RegisterEvent("SPELLS_CHANGED", function() TotemBar:RefreshSpells() end)
 -- The slot argument is unreliable on Forever; refresh every slot.
-ns:RegisterEvent("PLAYER_TOTEM_UPDATE", function() TotemBar:Update() end)
+ns:RegisterEvent("PLAYER_TOTEM_UPDATE", function() TotemBar:UpdateTotems() end)
+-- Duration objects are fixed spans: re-fetch whenever cooldowns change.
+ns:RegisterEvent("SPELL_UPDATE_COOLDOWN", function() TotemBar:UpdateCooldowns() end)
+ns:RegisterEvent("UPDATE_BINDINGS", function() TotemBar:UpdateHotkeys() end)
+-- Fires just before combat lockdown: the last chance to show protected frames.
+-- Active-icon click layers stay enabled through combat, since a different
+-- totem may go down mid-fight and they can't be shown then.
+ns:RegisterEvent("PLAYER_REGEN_DISABLED", function()
+	if not ns.isShaman then return end
+	for _, b in ipairs(buttons) do b.activeClick:Show() end
+end)
 -- Secret values clear after combat; resync.
-ns:RegisterEvent("PLAYER_REGEN_ENABLED", function() TotemBar:Update() end)
+ns:RegisterEvent("PLAYER_REGEN_ENABLED", function()
+	TotemBar:UpdateTotems()
+	TotemBar:UpdateCooldowns()
+end)

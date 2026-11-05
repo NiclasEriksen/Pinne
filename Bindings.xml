@@ -1,0 +1,6 @@
+<Bindings>
+	<Binding name="CLICK PinneTotemButtonEarth:LeftButton" header="PINNE" category="ADDONS"/>
+	<Binding name="CLICK PinneTotemButtonFire:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK PinneTotemButtonWater:LeftButton" category="ADDONS"/>
+	<Binding name="CLICK PinneTotemButtonAir:LeftButton" category="ADDONS"/>
+</Bindings>

@@ -60,6 +60,42 @@ function Totems:Query(slot)
 	return state
 end
 
+-- ---------------------------------------------------------------------------
+-- Which totem is in a slot (as a rank 1 spell ID from Spells.lua)
+--
+-- Readable: matched by icon against the slot's totems. Secret (combat): the
+-- last totem we saw cast into the slot (Range.lua feeds this from cast
+-- events and clicks on our own buttons).
+-- ---------------------------------------------------------------------------
+local tracked = {} -- [slot] = rank 1 spell ID
+
+function Totems:SetTracked(slot, spellID)
+	tracked[slot] = spellID
+end
+
+local function MatchIcon(slot, icon)
+	if not icon or icon == "" then return nil end
+	for _, entry in ipairs(ns.Spells.BY_SLOT[slot] or {}) do
+		if ns.Spells:GetIcon(entry.id) == icon then return entry.id end
+	end
+	return nil
+end
+
+-- Rank 1 spell ID of the totem in the slot, or nil if empty/unknown.
+-- Pass the state from Totems:Query.
+function Totems:GetActiveSpell(slot, state)
+	if state.active == false then
+		tracked[slot] = nil
+		return nil
+	end
+	if state.active then
+		local id = MatchIcon(slot, state.icon)
+		if id then tracked[slot] = id end
+		return id or tracked[slot]
+	end
+	return tracked[slot] -- secret
+end
+
 -- Countdown text the game writes into a FontString from a duration object
 -- (C_DurationUtil text binding). Returns a binder or nil if unsupported.
 local formatter
