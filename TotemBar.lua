@@ -85,6 +85,82 @@ local function OnButtonEnter(self)
 	GameTooltip:Show()
 end
 
+-- ---------------------------------------------------------------------------
+-- Dismiss feedback: the totem's icon flashes red, shrinks and fades.
+-- A copy of the icon is animated, since the real one is cleared as soon as
+-- the totem is gone.
+-- ---------------------------------------------------------------------------
+local DISMISS_TIME = 0.35
+
+local function CreateDismissGhost(b)
+	local g = CreateFrame("Frame", nil, b)
+	g:SetFrameLevel(b:GetFrameLevel() + 6) -- over the active icon, below the flyout
+	g:EnableMouse(false)
+	g.icon = g:CreateTexture(nil, "ARTWORK")
+	g.icon:SetAllPoints()
+	g.icon:SetVertexColor(1, 0.35, 0.35)
+	g.flash = g:CreateTexture(nil, "OVERLAY")
+	g.flash:SetAllPoints()
+	g.flash:SetColorTexture(1, 0, 0)
+	g.flash:SetBlendMode("ADD")
+	g.ring = g:CreateTexture(nil, "OVERLAY", nil, 1)
+	g.ring:SetTexture("Interface\\SpellActivationOverlay\\IconAlert")
+	g.ring:SetTexCoord(0.00781250, 0.50781250, 0.27734375, 0.52734375)
+	g.ring:SetBlendMode("ADD")
+	g.ring:SetVertexColor(1, 0.15, 0.1)
+	g.ring:SetPoint("TOPLEFT", -8, 8)
+	g.ring:SetPoint("BOTTOMRIGHT", 8, -8)
+	g:Hide()
+
+	local anim = g:CreateAnimationGroup()
+	local shrink = anim:CreateAnimation("Scale")
+	if shrink.SetScaleTo then shrink:SetScaleFrom(1, 1); shrink:SetScaleTo(0.3, 0.3)
+	else shrink:SetFromScale(1, 1); shrink:SetToScale(0.3, 0.3) end
+	shrink:SetOrigin("CENTER", 0, 0)
+	shrink:SetDuration(DISMISS_TIME)
+	shrink:SetSmoothing("IN")
+	local fade = anim:CreateAnimation("Alpha")
+	fade:SetFromAlpha(1); fade:SetToAlpha(0)
+	fade:SetStartDelay(DISMISS_TIME * 0.3)
+	fade:SetDuration(DISMISS_TIME * 0.7)
+	-- Red pulse: flash in, then out.
+	for _, t in ipairs({ g.flash, g.ring }) do
+		local inA = anim:CreateAnimation("Alpha"); inA:SetTarget(t)
+		inA:SetFromAlpha(0); inA:SetToAlpha(t == g.flash and 0.6 or 1); inA:SetDuration(DISMISS_TIME * 0.25)
+		local outA = anim:CreateAnimation("Alpha"); outA:SetTarget(t)
+		outA:SetFromAlpha(t == g.flash and 0.6 or 1); outA:SetToAlpha(0)
+		outA:SetStartDelay(DISMISS_TIME * 0.25); outA:SetDuration(DISMISS_TIME * 0.75)
+	end
+	anim:SetScript("OnFinished", function() g:Hide() end)
+	g.anim = anim
+	return g
+end
+
+-- Called on a right-click (PreClick) of the button or its active-totem icon. Plays only
+-- if the slot holds a totem: readable state out of combat; in combat (secret)
+-- the totem we saw dropped, which is forgotten here so a second click on the
+-- now empty slot doesn't play again.
+local function PlayDismiss(b)
+	if b.active == false or (b.active == nil and not b.activeSpell) then return end
+	local now = GetTime()
+	if b.lastDismiss and now - b.lastDismiss < DISMISS_TIME then return end -- down + up clicks
+	b.lastDismiss = now
+
+	local target = b.mismatch and b.activeIcon or b
+	local g = b.dismissGhost
+	g:ClearAllPoints()
+	g:SetAllPoints(target)
+	Widgets.SetIconSafe(g.icon, Totems:Query(b.slot.id).icon)
+	g.flash:SetAlpha(0)
+	g.ring:SetAlpha(0)
+	g.anim:Stop()
+	g:Show()
+	g.anim:Play()
+
+	if b.active == nil then Totems:SetTracked(b.slot.id, nil) end
+	Range:ClearDrop(b.slot.id)
+end
+
 -- Small icon above the button for an active totem that isn't the assigned one.
 -- Two parts: the visual (plain frame, shown/hidden freely, also in combat) and
 -- a secure click layer for right-click-to-dismiss. The click layer is
@@ -120,6 +196,9 @@ local function CreateActiveIcon(b)
 		GameTooltip:Show()
 	end)
 	click:SetScript("OnLeave", GameTooltip_Hide)
+	click:SetScript("PreClick", function(_, button)
+		if button == "RightButton" then PlayDismiss(b) end
+	end)
 	click:Hide()
 	b.activeClick = click
 	return a
@@ -164,10 +243,15 @@ local function CreateSlotButton(slotInfo)
 	b.hotkey:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -3)
 
 	b.activeIcon = CreateActiveIcon(b)
+	b.dismissGhost = CreateDismissGhost(b)
 
 	-- Insecure scripts before Flyout:Attach, which wraps OnEnter/OnLeave.
 	b:SetScript("PostClick", function(self, button)
 		if button == "LeftButton" then Range:MarkPending(self.slot.id, self.spellID) end
+	end)
+	-- PreClick: before the dismiss, while the slot still reports its totem.
+	b:SetScript("PreClick", function(self, button)
+		if button == "RightButton" then PlayDismiss(self) end
 	end)
 	b:SetScript("OnEnter", OnButtonEnter)
 	b:SetScript("OnLeave", GameTooltip_Hide)
