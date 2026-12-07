@@ -5,9 +5,9 @@
 --   Poison Cleansing Totem  you or a party member has a poison
 --   Disease Cleansing Totem you or a party member has a disease
 --
--- If the recommended totem is the button's assigned totem, the button glows.
--- Otherwise its icon glows above the button (above the active-totem icon if
--- one is shown). Nothing is shown while the recommended totem is already down.
+-- The slot's bar button glows, and so does the totem's entry in the flyout,
+-- where it can be cast (the button itself still casts its assigned totem).
+-- Nothing is shown while the recommended totem is already down.
 --
 -- In combat, debuffs on other units are secret, so Lua can't see them. So the
 -- glow is drawn by the engine: an AuraContainer per unit
@@ -21,16 +21,17 @@
 -- since their loss-of-control info is secret. A proactive glow (plain Lua
 -- frame, no debuff needed) shows during a fear threat too.
 local _, ns = ...
-local Spells, Widgets = ns.Spells, ns.Widgets
+local Spells = ns.Spells
 
 local Recommend = {}
 ns.Recommend = Recommend
 
 local UNITS = { "player", "party1", "party2", "party3", "party4" }
-local ICON_SIZE = 24
 
--- Is the player feared, charmed or asleep? Unreadable counts as yes (the
--- engine still requires a crowd-control debuff to be present).
+-- Is the player feared, charmed or asleep? When the kind is secret, a full
+-- loss of control (priority 5+) counts as yes and partial ones (roots) as no;
+-- fully unreadable counts as yes (the engine still requires a crowd-control
+-- debuff to be present).
 local TREMOR_LOC_TYPES = { FEAR = true, FEAR_MECHANIC = true, CHARM = true, POSSESS = true }
 local function TremorBreakable()
 	local L = C_LossOfControl
@@ -42,8 +43,15 @@ local function TremorBreakable()
 		local d = L.GetActiveLossOfControlData(i)
 		if d then
 			local t, text = d.locType, d.displayText
-			if ns.IsSecret(t) or ns.IsSecret(text) then return true end
-			if TREMOR_LOC_TYPES[t] or (text ~= nil and (text == sleep or text == horror)) then return true end
+			if ns.IsSecret(t) or ns.IsSecret(text) then
+				-- Newer builds hide the player's own kind too, but priority stays
+				-- readable: fear/sheep/stun read 5 (full loss of control), roots 1.
+				-- Only a full loss of control can be a fear.
+				local p = d.priority
+				if ns.IsSecret(p) or type(p) ~= "number" or p >= 5 then return true end
+			elseif TREMOR_LOC_TYPES[t] or (text ~= nil and (text == sleep or text == horror)) then
+				return true
+			end
 		end
 	end
 	return false
@@ -83,36 +91,22 @@ local function ButtonForSlot(slot)
 end
 
 -- ---------------------------------------------------------------------------
--- Visuals (created by the engine through initializeFrame)
+-- Visuals
 -- ---------------------------------------------------------------------------
-local function ApplyVisual(rec, v)
-	local iconMode = rec.mode == "icon"
-	v.icon:SetAlpha(iconMode and 1 or 0)
-	local decorated = not ns.char or ns.char.bar.decorated
-	v.border:SetAlpha((iconMode and decorated) and 1 or 0)
-	Widgets.ApplyDecoration(decorated, nil, v.icon)
-end
+-- The engine's aura buttons become forbidden once they show a secret aura:
+-- addon code may not touch them, or the textures we put on them, any more.
+-- So their art is fixed when they're created. Each unit has one container
+-- per mode ("glow": over the bar button, "flyout": over the totem's entry in
+-- the flyout), and Lua only shows/hides our own container frames.
+local MODES = { "glow", "flyout" }
 
-local function InitializeVisual(rec, button)
-	button:ClearAllPoints()
-	button:SetAllPoints(rec.host)
-	if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
-	if button.SetMouseMotionEnabled then pcall(button.SetMouseMotionEnabled, button, false) end
-
-	local v = {}
-	v.icon = button:CreateTexture(nil, "ARTWORK")
-	v.icon:SetAllPoints(button)
-	v.icon:SetTexture(Spells:GetIcon(rec.spellID))
-
-	v.border = button:CreateTexture(nil, "OVERLAY")
-	v.border:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-	v.border:SetPoint("TOPLEFT", button, "TOPLEFT", -ICON_SIZE * 14 / 36, ICON_SIZE * 14 / 36 - 1)
-	v.border:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", ICON_SIZE * 14 / 36, -ICON_SIZE * 14 / 36 - 1)
-
+-- Art for one mode on frame (an engine aura button or our proactive frame).
+local function CreateArt(rec, frame)
+	local v = { frame = frame }
 	-- Pulsing alert glow (the default UI's spell alert art).
-	local glow = button:CreateTexture(nil, "OVERLAY", nil, 1)
-	glow:SetPoint("TOPLEFT", button, "TOPLEFT", -10, 10)
-	glow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 10, -10)
+	local glow = frame:CreateTexture(nil, "OVERLAY", nil, 1)
+	glow:SetPoint("TOPLEFT", frame, "TOPLEFT", -10, 10)
+	glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 10, -10)
 	glow:SetTexture("Interface\\SpellActivationOverlay\\IconAlert")
 	glow:SetTexCoord(0.00781250, 0.50781250, 0.27734375, 0.52734375)
 	glow:SetBlendMode("ADD")
@@ -123,25 +117,31 @@ local function InitializeVisual(rec, button)
 	local a2 = anim:CreateAnimation("Alpha"); a2:SetFromAlpha(1); a2:SetToAlpha(0.3); a2:SetDuration(0.4); a2:SetOrder(2)
 	anim:Play()
 	v.glow = glow
+	return v
+end
 
+local function InitializeEngineButton(rec, mode, button)
+	button:ClearAllPoints()
+	button:SetAllPoints(rec.hosts[mode])
+	if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
+	if button.SetMouseMotionEnabled then pcall(button.SetMouseMotionEnabled, button, false) end
+	CreateArt(rec, button)
 	-- The engine wants an icon region for the debuff; ours stays invisible.
 	local debuffIcon = button:CreateTexture(nil, "BACKGROUND")
 	debuffIcon:SetAllPoints(button)
 	debuffIcon:SetAlpha(0)
 	pcall(button.SetIcon, button, debuffIcon)
-
-	rec.visuals[#rec.visuals + 1] = v
-	ApplyVisual(rec, v)
 end
 
 -- ---------------------------------------------------------------------------
 -- Building (out of combat)
 -- ---------------------------------------------------------------------------
-local function BuildContainer(rec, unit)
-	local ok, container = pcall(CreateFrame, "AuraContainer", nil, rec.host, "CustomAuraContainerTemplate")
+local function BuildContainer(rec, unit, mode)
+	local host = rec.hosts[mode]
+	local ok, container = pcall(CreateFrame, "AuraContainer", nil, host, "CustomAuraContainerTemplate")
 	if not ok or not container then return nil end
-	container:SetAllPoints(rec.host)
-	local options = { initializeFrame = function(button) InitializeVisual(rec, button) end }
+	container:SetAllPoints(host)
+	local options = { initializeFrame = function(button) InitializeEngineButton(rec, mode, button) end }
 	if rec.dispel then
 		options.candidateFilters = { includeDispelTypes = { [rec.dispel] = true } }
 	end
@@ -153,7 +153,14 @@ local function BuildContainer(rec, unit)
 	pcall(container.SetEnabled, container, true)
 	pcall(container.UpdateAllAuras, container)
 	container:Hide() -- Update decides
-	return container
+	return { container = container, unit = unit, mode = mode }
+end
+
+local function BuildContainers(rec, mode)
+	for _, unit in ipairs(UNITS) do
+		local entry = BuildContainer(rec, unit, mode)
+		if entry then rec.containers[#rec.containers + 1] = entry end
+	end
 end
 
 function Recommend:Build()
@@ -162,21 +169,32 @@ function Recommend:Build()
 		if built then return end
 		for _, rec in ipairs(RECS) do
 			local b = ButtonForSlot(rec.slot)
-			rec.host = CreateFrame("Frame", nil, b)
-			rec.host:SetFrameLevel(b:GetFrameLevel() + 5) -- above the active icon, below the flyout
-			rec.host:EnableMouse(false)
-			rec.visuals = {}
-			rec.containers = {}
-			for _, unit in ipairs(UNITS) do
-				local c = BuildContainer(rec, unit)
-				if c then rec.containers[#rec.containers + 1] = { container = c, unit = unit } end
+			rec.hosts = {}
+			for _, mode in ipairs(MODES) do
+				-- The flyout host lives in the flyout: hidden with it, drawn above it.
+				local parent = (mode == "flyout") and b.flyout or b
+				if parent then
+					local host = CreateFrame("Frame", nil, parent)
+					host:SetFrameLevel(parent:GetFrameLevel() + 5) -- above the active icon / flyout buttons
+					host:EnableMouse(false)
+					rec.hosts[mode] = host
+				end
 			end
-			-- Proactive glow: our own frame with the same art, shown by Lua.
+			rec.hosts.glow:SetAllPoints(b)
+			rec.containers = {}
+			for _, mode in ipairs(MODES) do
+				if rec.hosts[mode] then BuildContainers(rec, mode) end
+			end
+			-- Proactive glow: our own frame (never forbidden), shown by Lua.
 			if rec.proactive then
-				rec.proactiveFrame = CreateFrame("Frame", nil, rec.host)
-				rec.proactiveFrame:EnableMouse(false)
-				InitializeVisual(rec, rec.proactiveFrame)
-				rec.proactiveFrame:Hide()
+				rec.proactiveArt = {}
+				for mode in pairs(rec.hosts) do
+					local f = CreateFrame("Frame", nil, rec.hosts[mode])
+					f:SetAllPoints(rec.hosts[mode])
+					f:EnableMouse(false)
+					f:Hide()
+					rec.proactiveArt[mode] = CreateArt(rec, f)
+				end
 			end
 		end
 		built = true
@@ -187,6 +205,14 @@ end
 -- ---------------------------------------------------------------------------
 -- Update: placement and whether each recommendation may show (Lua-known state)
 -- ---------------------------------------------------------------------------
+-- The flyout entry for a rec's totem, if the flyout lists it.
+local function FlyoutEntry(rec, b)
+	if not b.flyout then return nil end
+	for _, fb in ipairs(b.flyout.buttons) do
+		if fb.spellID == rec.spellID and fb:IsShown() then return fb end
+	end
+end
+
 function Recommend:Update()
 	if not built then return end
 	for _, rec in ipairs(RECS) do
@@ -195,21 +221,23 @@ function Recommend:Update()
 		local alreadyDown = b.activeSpell == rec.spellID
 		local show = enabled and not alreadyDown
 
-		rec.mode = (b.spellID == rec.spellID) and "glow" or "icon"
-		rec.host:ClearAllPoints()
-		if rec.mode == "glow" then
-			rec.host:SetAllPoints(b)
-		else
-			rec.host:SetSize(ICON_SIZE, ICON_SIZE)
-			rec.host:SetPoint("BOTTOM", b.mismatch and b.activeIcon or b, "TOP", 0, 4)
+		-- Flyout entries only change out of combat; leave the protected flyout
+		-- alone in combat.
+		local flyoutHost = rec.hosts.flyout
+		if flyoutHost and not InCombatLockdown() then
+			local entryButton = FlyoutEntry(rec, b)
+			flyoutHost:ClearAllPoints()
+			if entryButton then flyoutHost:SetAllPoints(entryButton) end
+			flyoutHost:SetShown(entryButton ~= nil)
 		end
-		for _, v in ipairs(rec.visuals) do ApplyVisual(rec, v) end
+
 		for _, entry in ipairs(rec.containers) do
 			local on = show and (not rec.gate or rec.gate(entry.unit))
-			entry.container:SetShown(on and true or false)
+			pcall(entry.container.SetShown, entry.container, on and true or false)
 		end
-		if rec.proactiveFrame then
-			rec.proactiveFrame:SetShown((show and ns.FearWatch:IsThreat()) and true or false)
+		if rec.proactiveArt then
+			local threat = show and ns.FearWatch:IsThreat()
+			for _, v in pairs(rec.proactiveArt) do v.frame:SetShown(threat and true or false) end
 		end
 	end
 end
@@ -217,13 +245,6 @@ end
 function Recommend:SetEnabled(key, on)
 	ns.char.recommend[key] = on
 	self:Update()
-end
-
-function Recommend:ApplyDecoration()
-	if not built then return end
-	for _, rec in ipairs(RECS) do
-		for _, v in ipairs(rec.visuals) do ApplyVisual(rec, v) end
-	end
 end
 
 -- ---------------------------------------------------------------------------
@@ -244,6 +265,8 @@ ns:RegisterEvent("GROUP_ROSTER_UPDATE", function()
 		end
 	end
 end)
+-- Flyout lists change (spells learned): re-anchor the flyout glows.
+ns:RegisterEvent("SPELLS_CHANGED", function() C_Timer.After(0, function() Recommend:Update() end) end)
 -- The Tremor gate follows the player's loss of control.
 for _, event in ipairs({ "LOSS_OF_CONTROL_ADDED", "LOSS_OF_CONTROL_UPDATE", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
 	ns:RegisterEvent(event, function() Recommend:Update() end)

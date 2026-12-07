@@ -16,6 +16,10 @@ ns.Flyout = Flyout
 local SIZE = 30
 local SPACING = 4
 local INSET = 5
+-- Invisible margin around the drawn list (sides and top) that still counts as
+-- being over the flyout, so a slightly off mouse path doesn't close it. Part of
+-- the frame itself, so the secure hide checks and auto-hide see it too.
+local MARGIN = 14
 
 -- ---------------------------------------------------------------------------
 -- Snippet probe
@@ -35,18 +39,44 @@ Flyout.secure = ProbeSnippets()
 -- ---------------------------------------------------------------------------
 -- Snippets (restricted environment: self = wrapped frame, owner = flyout)
 -- ---------------------------------------------------------------------------
+-- Auto-hide closes the flyout once the mouse has been off it and the main
+-- button for a moment, even if a leave event was missed.
 local SHOW_ON_ENTER = [[
-	if (owner:GetAttribute("count") or 0) > 0 then owner:Show() end
+	if (owner:GetAttribute("count") or 0) > 0 then
+		owner:Show()
+		owner:RegisterAutoHide(0.3)
+		owner:AddToAutoHide(owner:GetFrameRef("main"))
+	end
 ]]
 local HIDE_IF_LEFT = [[
 	if not owner:IsUnderMouse(true) and not owner:GetFrameRef("main"):IsUnderMouse(true) then
 		owner:Hide()
 	end
 ]]
-local ASSIGN_ON_RIGHT_CLICK = [[
+-- Flyout button click. Right: assign. Left: the cast totem is now down, so
+-- the active-icon click layer (casts/dismisses the active totem when it isn't
+-- the assigned one) follows it. Insecure code can't touch that layer in combat.
+local FLYOUT_CLICK = [[
+	local main, active = owner:GetFrameRef("main"), owner:GetFrameRef("active")
+	local spell = self:GetAttribute("spell1")
 	if button == "RightButton" then
-		owner:GetFrameRef("main"):SetAttribute("spell1", self:GetAttribute("spell1"))
+		main:SetAttribute("spell1", spell)
+		if active:GetAttribute("spell1") == spell then active:Hide() end
+		if not down then owner:Hide() end -- on release, so the release isn't sent elsewhere
+	elseif button == "LeftButton" then
+		active:SetAttribute("spell1", spell)
+		if spell == main:GetAttribute("spell1") then active:Hide() else active:Show() end
 	end
+]]
+-- Main button click: casts the assigned totem or dismisses the slot's totem;
+-- either way no other totem is left in the slot.
+local MAIN_CLICK = [[
+	owner:GetFrameRef("active"):Hide()
+]]
+-- Active-icon click layer: after a dismiss, nothing is left to click.
+local ACTIVE_CLICK_PRE = [[ return nil, true ]]
+local ACTIVE_CLICK_POST = [[
+	if button == "RightButton" then self:Hide() end
 ]]
 
 -- ---------------------------------------------------------------------------
@@ -67,6 +97,7 @@ local function OnButtonPostClick(fb, button)
 		ns.Range:MarkPending(slot, fb.spellID)
 	elseif button == "RightButton" then
 		ns.TotemBar:Assign(slot, fb.spellID)
+		if not Flyout.secure and not InCombatLockdown() then fb.main.flyout:Hide() end
 	end
 end
 
@@ -90,7 +121,7 @@ local function CreateFlyoutButton(f, index)
 	fb:SetScript("PostClick", OnButtonPostClick)
 
 	if Flyout.secure then
-		SecureHandlerWrapScript(fb, "OnClick", f, ASSIGN_ON_RIGHT_CLICK)
+		SecureHandlerWrapScript(fb, "OnClick", f, FLYOUT_CLICK)
 		SecureHandlerWrapScript(fb, "OnLeave", f, HIDE_IF_LEFT)
 	else
 		fb:HookScript("OnLeave", function()
@@ -118,9 +149,9 @@ function Flyout:Attach(b)
 	-- setup. The backdrop lives on a plain child frame instead.
 	local template = Flyout.secure and "SecureHandlerEnterLeaveTemplate" or nil
 	local f = CreateFrame("Frame", b:GetName() .. "Flyout", b, template)
-	f:SetPoint("BOTTOM", b, "TOP", 0, 0)
-	f:SetWidth(SIZE + INSET * 2)
-	f:SetHeight(1)
+	f.dir = "UP"
+	-- Above other HUD elements (e.g. the default swing timer).
+	f:SetFrameStrata("DIALOG")
 	f:SetFrameLevel(b:GetFrameLevel() + 10)
 	f:EnableMouse(true)
 	f:SetAttribute("count", 0)
@@ -130,7 +161,7 @@ function Flyout:Attach(b)
 	b.flyout = f
 
 	local bg = CreateFrame("Frame", nil, f, "BackdropTemplate")
-	bg:SetAllPoints()
+	f.bg = bg
 	bg:SetFrameLevel(f:GetFrameLevel())
 	bg:SetBackdrop({
 		bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -140,6 +171,7 @@ function Flyout:Attach(b)
 	})
 	bg:SetBackdropColor(0, 0, 0, 0.8)
 	bg:SetBackdropBorderColor(TOOLTIP_DEFAULT_COLOR.r, TOOLTIP_DEFAULT_COLOR.g, TOOLTIP_DEFAULT_COLOR.b)
+	Flyout:Arrange(b)
 
 	f:HookScript("OnShow", function()
 		Flyout:UpdateCooldowns(b)
@@ -149,6 +181,9 @@ function Flyout:Attach(b)
 
 	if Flyout.secure then
 		SecureHandlerSetFrameRef(f, "main", b)
+		SecureHandlerSetFrameRef(f, "active", b.activeClick)
+		SecureHandlerWrapScript(b, "OnClick", f, MAIN_CLICK)
+		SecureHandlerWrapScript(b.activeClick, "OnClick", f, ACTIVE_CLICK_PRE, ACTIVE_CLICK_POST)
 		f:SetAttribute("_onleave", (HIDE_IF_LEFT:gsub("owner", "self")))
 		SecureHandlerWrapScript(b, "OnEnter", f, SHOW_ON_ENTER)
 		SecureHandlerWrapScript(b, "OnLeave", f, HIDE_IF_LEFT)
@@ -175,22 +210,66 @@ function Flyout:Refresh(b)
 		fb.spellID = id
 		fb:SetAttribute("spell1", ns.Spells:GetCastValue(id))
 		fb.icon:SetTexture(ns.Spells:GetIcon(id))
-		Widgets.ApplyDecoration(ns.char.bar.decorated, fb.border, fb.icon)
-		fb:ClearAllPoints()
-		fb:SetPoint("BOTTOM", f, "BOTTOM", 0, INSET + (i - 1) * (SIZE + SPACING))
+		Widgets.ApplyStyle(fb, fb.border, SIZE, fb.icon)
 		fb:Show()
 	end
 	for i = #known + 1, #f.buttons do f.buttons[i]:Hide() end
-	f:SetHeight(#known > 0 and (INSET * 2 + #known * SIZE + (#known - 1) * SPACING) or 1)
 	f:SetAttribute("count", #known)
 	if #known == 0 then f:Hide() end
+	self:Arrange(b)
 	self:UpdateSelection(b)
 end
 
-function Flyout:ApplyDecoration(b, on)
+-- The flyout opens from the button's side dir ("UP", "DOWN", "LEFT" or
+-- "RIGHT"), the list growing away from the button. Out of combat only.
+-- Per direction: the flyout's point on the button side, the button's point,
+-- and the unit step away from the button.
+local SIDES = {
+	UP    = { "BOTTOM", "TOP",    0,  1 },
+	DOWN  = { "TOP",    "BOTTOM", 0, -1 },
+	LEFT  = { "RIGHT",  "LEFT",  -1,  0 },
+	RIGHT = { "LEFT",   "RIGHT",  1,  0 },
+}
+
+function Flyout:SetDirection(b, dir)
+	if not b.flyout then return end
+	b.flyout.dir = SIDES[dir] and dir or "UP"
+	self:Arrange(b)
+end
+
+function Flyout:Arrange(b)
 	local f = b.flyout
 	if not f then return end
-	for _, fb in ipairs(f.buttons) do Widgets.ApplyDecoration(on, fb.border, fb.icon) end
+	local side = SIDES[f.dir] or SIDES.UP
+	local near, far, dx, dy = side[1], side[2], side[3], side[4]
+	local n = f:GetAttribute("count") or 0
+	local cross = SIZE + INSET * 2 + MARGIN * 2
+	local length = n > 0 and (INSET * 2 + n * SIZE + (n - 1) * SPACING + MARGIN) or 1
+
+	f:ClearAllPoints()
+	f:SetPoint(near, b, far, 0, 0)
+	if dx == 0 then f:SetSize(cross, length) else f:SetSize(length, cross) end
+
+	-- Margin on every side but the one touching the button.
+	local l, r, t, btm = MARGIN, MARGIN, MARGIN, MARGIN
+	if near == "BOTTOM" then btm = 0 elseif near == "TOP" then t = 0
+	elseif near == "LEFT" then l = 0 else r = 0 end
+	f.bg:ClearAllPoints()
+	f.bg:SetPoint("TOPLEFT", f, "TOPLEFT", l, -t)
+	f.bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -r, btm)
+
+	for i = 1, n do
+		local fb = f.buttons[i]
+		local d = INSET + (i - 1) * (SIZE + SPACING)
+		fb:ClearAllPoints()
+		fb:SetPoint(near, f, near, d * dx, d * dy)
+	end
+end
+
+function Flyout:ApplyStyle(b)
+	local f = b.flyout
+	if not f then return end
+	for _, fb in ipairs(f.buttons) do Widgets.ApplyStyle(fb, fb.border, SIZE, fb.icon) end
 end
 
 -- Highlights the assigned totem. Insecure, safe in combat.

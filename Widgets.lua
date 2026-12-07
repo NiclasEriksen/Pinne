@@ -25,16 +25,70 @@ function Widgets.SkinActionButton(b, size)
 	b.cooldown:SetDrawEdge(false)
 end
 
--- Button decoration (the quickslot border). Off: no border, and icons are
--- cropped a little, since default icons have their own edge baked in.
--- Textures only, so this is safe in combat.
--- (Alpha, not Hide: a button may re-show its normal texture on state changes.)
-function Widgets.ApplyDecoration(on, border, ...)
-	if border then border:SetAlpha(on and 1 or 0) end
+-- ---------------------------------------------------------------------------
+-- Button styles
+-- ---------------------------------------------------------------------------
+--   blizzard  the default action button border (quickslot art)
+--   plain     no border; icons cropped a little, since default icons have
+--             their own edge baked in
+--   shadow    cropped icons with slightly rounded corners and a soft black
+--             shadow on both sides of the edge
+-- Textures only, so styles can change in combat.
+Widgets.STYLES = { "blizzard", "plain", "shadow" }
+Widgets.STYLE_NAMES = { blizzard = "Blizzard", plain = "Plain", shadow = "Shadow" }
+
+local MEDIA = "Interface\\AddOns\\" .. ns.name .. "\\Media\\"
+local SHADOW_TEXTURE = MEDIA .. "shadow.png"
+local MASK_TEXTURE = MEDIA .. "mask.png"
+local SHADOW_SCALE = 4 / 3 -- shadow.png: the icon spans the middle 3/4
+
+function Widgets.GetStyle()
+	local style = ns.char and ns.char.bar.style
+	return Widgets.STYLE_NAMES[style] and style or "blizzard"
+end
+
+local function Crop(icon, cropped)
+	if cropped then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) else icon:SetTexCoord(0, 1, 0, 1) end
+end
+
+-- Hides or shows the shadow of a frame styled with ApplyStyle.
+function Widgets.SetShadowShown(frame, shown)
+	if frame.pinneShadow then frame.pinneShadow:SetShown(shown and true or false) end
+end
+
+-- frame: the square the icons fill. border: its quickslot border texture, if
+-- any. size: frame's size (defaults to its current width). ...: icon textures.
+function Widgets.ApplyStyle(frame, border, size, ...)
+	local style = Widgets.GetStyle()
+	-- Alpha, not Hide: a button may re-show its normal texture on state changes.
+	if border then border:SetAlpha(style == "blizzard" and 1 or 0) end
+
+	local shadow = style == "shadow"
+	if shadow and not frame.pinneShadow then
+		local t = frame:CreateTexture(nil, "OVERLAY", nil, -8) -- above the icons, below text
+		t:SetTexture(SHADOW_TEXTURE)
+		t:SetVertexColor(0, 0, 0)
+		t:SetPoint("CENTER")
+		frame.pinneShadow = t
+		local m = frame:CreateMaskTexture()
+		m:SetTexture(MASK_TEXTURE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		m:SetAllPoints(frame)
+		frame.pinneMask = m
+	end
+	if frame.pinneShadow then
+		local s = (size or frame:GetWidth()) * SHADOW_SCALE
+		frame.pinneShadow:SetSize(s, s)
+		frame.pinneShadow:SetShown(shadow)
+	end
+
 	for i = 1, select("#", ...) do
 		local icon = select(i, ...)
 		if icon then
-			if on then icon:SetTexCoord(0, 1, 0, 1) else icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+			Crop(icon, style ~= "blizzard")
+			if frame.pinneMask and icon.pinneMasked ~= shadow then
+				if shadow then icon:AddMaskTexture(frame.pinneMask) else icon:RemoveMaskTexture(frame.pinneMask) end
+				icon.pinneMasked = shadow
+			end
 		end
 	end
 end
@@ -47,8 +101,7 @@ end
 
 -- Setting a texture may reset its cropping; call after changing an icon.
 function Widgets.ReapplyCrop(texture)
-	local on = not ns.char or ns.char.bar.decorated
-	Widgets.ApplyDecoration(on, nil, texture)
+	Crop(texture, Widgets.GetStyle() ~= "blizzard")
 end
 
 -- Spell cooldown on a Cooldown frame, ignoring the global cooldown.

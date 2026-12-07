@@ -66,10 +66,23 @@ end
 -- last totem we saw cast into the slot (Range.lua feeds this from cast
 -- events and clicks on our own buttons).
 -- ---------------------------------------------------------------------------
-local tracked = {} -- [slot] = rank 1 spell ID
+local tracked = {}  -- [slot] = rank 1 spell ID
+local dropTime = {} -- [slot] = GetTime() when we saw it cast
 
 function Totems:SetTracked(slot, spellID)
 	tracked[slot] = spellID
+	dropTime[slot] = spellID and GetTime() or nil
+end
+
+-- When the slot's totem went down: readable start time, else the time we saw
+-- it cast (combat). nil if unknown. Pass the state from Totems:Query.
+function Totems:GetStartTime(slot, state)
+	if state.active == false then return nil end
+	if state.active and state.startTime then
+		dropTime[slot] = state.startTime -- carries into combat, when it turns secret
+		return state.startTime
+	end
+	return dropTime[slot]
 end
 
 local function MatchIcon(slot, icon)
@@ -85,6 +98,7 @@ end
 function Totems:GetActiveSpell(slot, state)
 	if state.active == false then
 		tracked[slot] = nil
+		dropTime[slot] = nil
 		return nil
 	end
 	if state.active then

@@ -11,11 +11,12 @@ local Spells = {}
 ns.Spells = Spells
 
 -- [slot] = list of totems. id = rank 1 (the totem's identity); ranks = all ranks, lowest first.
+-- pulse = seconds between the totem's periodic effects (classic spell data), for the tick pulse.
 -- Slots: 1=Fire, 2=Earth, 3=Water, 4=Air
 Spells.BY_SLOT = {
 	[1] = { -- Fire
 		{ id = 3599,  ranks = { 3599, 6363, 6364, 6365, 10437, 10438 } },  -- Searing Totem
-		{ id = 8190,  ranks = { 8190, 10585, 10586, 10587 } },             -- Magma Totem
+		{ id = 8190,  ranks = { 8190, 10585, 10586, 10587 }, pulse = 2 }, -- Magma Totem
 		{ id = 8227,  ranks = { 8227, 8249, 10526, 16387 } },              -- Flametongue Totem
 		{ id = 8181,  ranks = { 8181, 10478, 10479 } },                    -- Frost Resistance Totem
 		{ id = 1535,  ranks = { 1535, 8498, 8499, 11314, 11315 } },        -- Fire Nova Totem (not on Forever)
@@ -26,17 +27,17 @@ Spells.BY_SLOT = {
 		{ id = 8071,  ranks = { 8071, 8154, 8155, 10406, 10407, 10408 } }, -- Stoneskin Totem
 		{ id = 8075,  ranks = { 8075, 8160, 8161, 10442, 25361 } },        -- Strength of Earth Totem
 		{ id = 5730,  ranks = { 5730, 6390, 6391, 6392, 10427, 10428 } },  -- Stoneclaw Totem
-		{ id = 2484 },                                                      -- Earthbind Totem
-		{ id = 8143 },                                                      -- Tremor Totem
+		{ id = 2484, pulse = 3 },                                           -- Earthbind Totem
+		{ id = 8143, pulse = 4 },                                           -- Tremor Totem
 		{ id = 2062 },                                                      -- Earth Elemental Totem
 	},
 	[3] = { -- Water
-		{ id = 5394,  ranks = { 5394, 6375, 6377, 10462, 10463 } },        -- Healing Stream Totem
-		{ id = 5675,  ranks = { 5675, 10495, 10496, 10497 } },             -- Mana Spring Totem
-		{ id = 16190, ranks = { 16190, 17354, 17359, 1325256 } },          -- Mana Tide Totem
+		{ id = 5394,  ranks = { 5394, 6375, 6377, 10462, 10463 }, pulse = 2 }, -- Healing Stream Totem
+		{ id = 5675,  ranks = { 5675, 10495, 10496, 10497 }, pulse = 2 }, -- Mana Spring Totem
+		{ id = 16190, ranks = { 16190, 17354, 17359, 1325256 }, pulse = 3 }, -- Mana Tide Totem
 		{ id = 8184,  ranks = { 8184, 10537, 10538 } },                    -- Fire Resistance Totem
-		{ id = 8166 },                                                      -- Poison Cleansing Totem
-		{ id = 8170 },                                                      -- Disease Cleansing Totem
+		{ id = 8166, pulse = 5 },                                           -- Poison Cleansing Totem
+		{ id = 8170, pulse = 5 },                                           -- Disease Cleansing Totem
 	},
 	[4] = { -- Air
 		{ id = 8512,  ranks = { 8512, 10613, 10614 } },                    -- Windfury Totem
@@ -64,6 +65,12 @@ for slot, list in pairs(Spells.BY_SLOT) do
 			slotByRank[rankID] = slot
 		end
 	end
+end
+
+-- Seconds between a totem's periodic effects (any rank ID), or nil.
+function Spells:PulseOf(spellID)
+	local entry = type(spellID) == "number" and not ns.IsSecret(spellID) and entryByRank[spellID]
+	return entry and entry.pulse or nil
 end
 
 -- Slot a totem spell (any rank) belongs to, or nil.

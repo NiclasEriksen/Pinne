@@ -5,7 +5,7 @@
 -- Each button shows the spell's cooldown (sweep), the active totem's lifetime
 -- (bar under the button + countdown text), mana and range tints. When the
 -- active totem isn't the assigned one, it's shown in a small "active" icon
--- above the button instead, and the button shows the assigned totem.
+-- beside the button (on its flyout side) instead, and the button shows the assigned totem.
 local _, ns = ...
 local Totems, Spells, Range, Widgets, Flyout = ns.Totems, ns.Spells, ns.Range, ns.Widgets, ns.Flyout
 
@@ -141,6 +141,7 @@ end
 -- the totem we saw dropped, which is forgotten here so a second click on the
 -- now empty slot doesn't play again.
 local function PlayDismiss(b)
+	if not b then return end
 	if b.active == false or (b.active == nil and not b.activeSpell) then return end
 	local now = GetTime()
 	if b.lastDismiss and now - b.lastDismiss < DISMISS_TIME then return end -- down + up clicks
@@ -161,11 +162,76 @@ local function PlayDismiss(b)
 	Range:ClearDrop(b.slot.id)
 end
 
--- Small icon above the button for an active totem that isn't the assigned one.
+-- ---------------------------------------------------------------------------
+-- Tick pulse: totems with a periodic effect (Tremor, cleansing, Magma, ...)
+-- flash briefly on each tick. The game doesn't tell addons when a totem
+-- ticks, so ticks are timed from the drop with the totem's interval
+-- (Spells.lua), on whichever icon shows the totem.
+-- ---------------------------------------------------------------------------
+local function GetPulse(f, color)
+	if f.pulse then return f.pulse end
+	local flash = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	flash:SetAllPoints()
+	flash:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+	flash:SetBlendMode("ADD")
+	flash:SetAlpha(0)
+	local ring = f:CreateTexture(nil, "OVERLAY", nil, 3)
+	ring:SetPoint("TOPLEFT", -6, 6)
+	ring:SetPoint("BOTTOMRIGHT", 6, -6)
+	ring:SetTexture("Interface\\SpellActivationOverlay\\IconAlert")
+	ring:SetTexCoord(0.00781250, 0.50781250, 0.27734375, 0.52734375)
+	ring:SetBlendMode("ADD")
+	ring:SetVertexColor(color[1], color[2], color[3])
+	ring:SetAlpha(0)
+
+	local anims = {}
+	local fg = flash:CreateAnimationGroup()
+	local f1 = fg:CreateAnimation("Alpha"); f1:SetFromAlpha(0); f1:SetToAlpha(0.5); f1:SetDuration(0.08); f1:SetOrder(1)
+	local f2 = fg:CreateAnimation("Alpha"); f2:SetFromAlpha(0.5); f2:SetToAlpha(0); f2:SetDuration(0.3); f2:SetOrder(2)
+	anims[1] = fg
+	local rg = ring:CreateAnimationGroup()
+	local grow = rg:CreateAnimation("Scale")
+	if grow.SetScaleTo then grow:SetScaleFrom(0.85, 0.85); grow:SetScaleTo(1.25, 1.25)
+	else grow:SetFromScale(0.85, 0.85); grow:SetToScale(1.25, 1.25) end
+	grow:SetDuration(0.45)
+	local fade = rg:CreateAnimation("Alpha"); fade:SetFromAlpha(0.8); fade:SetToAlpha(0); fade:SetDuration(0.45)
+	anims[2] = rg
+	f.pulse = anims
+	return anims
+end
+
+local function PlayPulse(b)
+	local f = b.mismatch and b.activeIcon or b
+	for _, anim in ipairs(GetPulse(f, b.slot.color)) do
+		anim:Stop()
+		anim:Play()
+	end
+end
+
+local function UpdatePulse(b, now)
+	local interval = ns.char.pulse and b.activeSpell and Spells:PulseOf(b.activeSpell)
+	local start = b.startTime
+	if not interval or not start then
+		b.pulseStart = nil
+		return
+	end
+	local n = math.floor((now - start) / interval)
+	if b.pulseStart ~= start then
+		-- New totem (or first sight of it): start counting, no pulse yet.
+		b.pulseStart, b.pulseCount = start, n
+	elseif n ~= b.pulseCount then
+		b.pulseCount = n
+		if n > 0 then PlayPulse(b) end
+	end
+end
+
+-- Small icon beside the button (flyout side) for an active totem that isn't the assigned one.
 -- Two parts: the visual (plain frame, shown/hidden freely, also in combat) and
--- a secure click layer for right-click-to-dismiss. The click layer is
--- protected, so it can only follow the visual out of combat; during combat it
--- stays enabled above every button (see PLAYER_REGEN_DISABLED below).
+-- a secure click layer: left-click recasts that totem, right-click dismisses
+-- it. The click layer is protected: out of combat it follows the visual; in
+-- combat the flyout's secure snippets show/hide it and set its totem on
+-- clicks (Flyout.lua), so it can't follow totems cast elsewhere until combat
+-- ends.
 local function CreateActiveIcon(b)
 	local a = CreateFrame("Frame", nil, b)
 	a:SetSize(ACTIVE_SIZE, ACTIVE_SIZE)
@@ -186,18 +252,22 @@ local function CreateActiveIcon(b)
 	click:SetPoint("BOTTOM", b, "TOP", 0, 4)
 	click:SetFrameLevel(b:GetFrameLevel() + 4)
 	click:RegisterForClicks("AnyUp", "AnyDown")
+	click:SetAttribute("type1", "spell")
 	click:SetAttribute("type2", "destroytotem")
 	click:SetAttribute("totem-slot2", b.slot.id)
 	click:SetScript("OnEnter", function(self)
 		if not b.mismatch then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		if GameTooltip.SetTotem then GameTooltip:SetTotem(b.slot.id) end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("|cffffffffLeft-click:|r Cast again", 0.8, 0.8, 0.8)
 		GameTooltip:AddLine("|cffffffffRight-click:|r Dismiss totem", 0.8, 0.8, 0.8)
 		GameTooltip:Show()
 	end)
 	click:SetScript("OnLeave", GameTooltip_Hide)
 	click:SetScript("PreClick", function(_, button)
-		if button == "RightButton" then PlayDismiss(b) end
+		if button == "RightButton" then PlayDismiss(b)
+		elseif button == "LeftButton" and b.activeSpell then Range:MarkPending(b.slot.id, b.activeSpell) end
 	end)
 	click:Hide()
 	b.activeClick = click
@@ -270,22 +340,169 @@ for i, slotId in ipairs(Totems.ORDER) do
 end
 BINDING_HEADER_PINNE = "Pinne"
 
--- Positions the buttons with the configured spacing. Out of combat only.
-local function Layout(spacing)
-	for i, b in ipairs(buttons) do
-		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", bar, "TOPLEFT", PADDING + (i - 1) * (BUTTON_SIZE + spacing), -PADDING)
-	end
-	bar:SetSize(PADDING * 2 + #buttons * BUTTON_SIZE + (#buttons - 1) * spacing,
-		PADDING * 2 + BUTTON_SIZE + 3 + LIFEBAR_HEIGHT)
-end
-Layout(DEFAULT_SPACING)
-
 local function ButtonForSlot(slot)
 	for _, b in ipairs(buttons) do
 		if b.slot.id == slot then return b end
 	end
 end
+
+-- ---------------------------------------------------------------------------
+-- Layouts
+-- ---------------------------------------------------------------------------
+-- Each button has an outward direction: its flyout and active-totem icon go
+-- that way, its lifetime bar sits on the opposite (inner) side. A layout's
+-- place(S, g, L) gives each position's button centre (x right, y up) and
+-- direction, for button size S, spacing g and lifetime bar reach L. Spacing
+-- pushes the buttons apart along the layout's own axes.
+local LIFE = 3 + LIFEBAR_HEIGHT -- how far the lifetime bar reaches past the button
+
+local function Line(dx, dy, dir)
+	return function(S, g)
+		local u, t = S + g, {}
+		for i = 0, 3 do t[i + 1] = { i * u * dx, i * u * dy, dir } end
+		return t
+	end
+end
+
+local LAYOUTS = {
+	{ key = "horizontal_up", name = "Horizontal, expand up",
+	  positions = { "Left", "Left middle", "Right middle", "Right" }, place = Line(1, 0, "UP") },
+	{ key = "horizontal_down", name = "Horizontal, expand down",
+	  positions = { "Left", "Left middle", "Right middle", "Right" }, place = Line(1, 0, "DOWN") },
+	{ key = "vertical_left", name = "Vertical, expand left",
+	  positions = { "Top", "Upper middle", "Lower middle", "Bottom" }, place = Line(0, -1, "LEFT") },
+	{ key = "vertical_right", name = "Vertical, expand right",
+	  positions = { "Top", "Upper middle", "Lower middle", "Bottom" }, place = Line(0, -1, "RIGHT") },
+	-- 2x2, rows expanding up/down: both lifetime bars sit between the rows.
+	{ key = "square_vertical", name = "Square, expand up/down",
+	  positions = { "Top left", "Top right", "Bottom left", "Bottom right" },
+	  place = function(S, g, L)
+		local u, v = S + g, S + g + 2 * L
+		return { { 0, 0, "UP" }, { u, 0, "UP" }, { 0, -v, "DOWN" }, { u, -v, "DOWN" } }
+	  end },
+	{ key = "square_horizontal", name = "Square, expand left/right",
+	  positions = { "Top left", "Top right", "Bottom left", "Bottom right" },
+	  place = function(S, g, L)
+		local u, w = S + g, S + g + 2 * L
+		return { { 0, 0, "LEFT" }, { w, 0, "RIGHT" }, { 0, -u, "LEFT" }, { w, -u, "RIGHT" } }
+	  end },
+	-- Star: around an empty middle, each expanding away from it.
+	{ key = "star", name = "Star",
+	  positions = { "Top", "Left", "Right", "Bottom" },
+	  place = function(S, g, L)
+		local d = S + g + L
+		return { { 0, d, "UP" }, { -d, 0, "LEFT" }, { d, 0, "RIGHT" }, { 0, -d, "DOWN" } }
+	  end },
+	-- Eyes: like the star, but the middle pair touches (spacing apart).
+	{ key = "eye_horizontal", name = "Eye, horizontal",
+	  positions = { "Left", "Top", "Bottom", "Right" },
+	  place = function(S, g, L)
+		local h, w = (S + g + 2 * L) / 2, S + g + L
+		return { { -w, 0, "LEFT" }, { 0, h, "UP" }, { 0, -h, "DOWN" }, { w, 0, "RIGHT" } }
+	  end },
+	{ key = "eye_vertical", name = "Eye, vertical",
+	  positions = { "Top", "Left", "Right", "Bottom" },
+	  place = function(S, g, L)
+		local w, h = (S + g + 2 * L) / 2, S + g + L
+		return { { 0, h, "UP" }, { -w, 0, "LEFT" }, { w, 0, "RIGHT" }, { 0, -h, "DOWN" } }
+	  end },
+}
+TotemBar.LAYOUTS = LAYOUTS
+
+local function BarConfig() return (ns.char and ns.char.bar) or ns.defaults.char.bar end
+
+function TotemBar:GetLayout()
+	local key = BarConfig().layout
+	for _, l in ipairs(LAYOUTS) do
+		if l.key == key then return l end
+	end
+	return LAYOUTS[1]
+end
+
+-- Slot ids in position order. Repairs a damaged saved order.
+function TotemBar:GetOrder()
+	local cfg = BarConfig()
+	local order, seen = cfg.order, {}
+	local valid = type(order) == "table" and #order == #Totems.ORDER
+	if valid then
+		for _, slot in ipairs(order) do
+			if not Totems.SLOTS[slot] or seen[slot] then valid = false break end
+			seen[slot] = true
+		end
+	end
+	if not valid then
+		order = { unpack(Totems.ORDER) }
+		if ns.char then cfg.order = order end
+	end
+	return order
+end
+
+local function Round(v) return math.floor(v + 0.5) end
+
+-- Points a button's lifetime bar, active-totem icon and flyout for dir.
+local function ApplyDirection(b, dir)
+	b.dir = dir
+	local life, a, click = b.lifeBar, b.activeIcon, b.activeClick
+	life:ClearAllPoints()
+	if dir == "UP" or dir == "DOWN" then
+		local edge, other, y = "BOTTOM", "TOP", -3
+		if dir == "DOWN" then edge, other, y = "TOP", "BOTTOM", 3 end
+		life:SetPoint(other .. "LEFT", b, edge .. "LEFT", 0, y)
+		life:SetPoint(other .. "RIGHT", b, edge .. "RIGHT", 0, y)
+		life:SetHeight(LIFEBAR_HEIGHT)
+		life:SetOrientation("HORIZONTAL")
+		life:SetRotatesTexture(false)
+	else
+		local edge, other, x = "RIGHT", "LEFT", 3
+		if dir == "RIGHT" then edge, other, x = "LEFT", "RIGHT", -3 end
+		life:SetPoint("TOP" .. other, b, "TOP" .. edge, x, 0)
+		life:SetPoint("BOTTOM" .. other, b, "BOTTOM" .. edge, x, 0)
+		life:SetWidth(LIFEBAR_HEIGHT)
+		life:SetOrientation("VERTICAL")
+		life:SetRotatesTexture(true)
+	end
+
+	local point, rel, x, y = "BOTTOM", "TOP", 0, 4
+	if dir == "DOWN" then point, rel, x, y = "TOP", "BOTTOM", 0, -4
+	elseif dir == "LEFT" then point, rel, x, y = "RIGHT", "LEFT", -4, 0
+	elseif dir == "RIGHT" then point, rel, x, y = "LEFT", "RIGHT", 4, 0 end
+	for _, f in ipairs({ a, click }) do
+		f:ClearAllPoints()
+		f:SetPoint(point, b, rel, x, y)
+	end
+	Flyout:SetDirection(b, dir)
+end
+
+-- Positions the buttons for the configured layout, order and spacing.
+-- Out of combat only.
+local function Layout()
+	local cfg = BarConfig()
+	local S, h = BUTTON_SIZE, BUTTON_SIZE / 2
+	local spots = TotemBar:GetLayout().place(S, cfg.spacing or DEFAULT_SPACING, LIFE)
+
+	-- Bounding box of the buttons and their lifetime bars.
+	local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
+	for _, s in ipairs(spots) do
+		local x, y, dir = s[1], s[2], s[3]
+		local l, r, t, btm = x - h, x + h, y + h, y - h
+		if dir == "UP" then btm = btm - LIFE
+		elseif dir == "DOWN" then t = t + LIFE
+		elseif dir == "LEFT" then r = r + LIFE
+		else l = l - LIFE end
+		minX, maxX = math.min(minX, l), math.max(maxX, r)
+		minY, maxY = math.min(minY, btm), math.max(maxY, t)
+	end
+
+	local order = TotemBar:GetOrder()
+	for i, s in ipairs(spots) do
+		local b = ButtonForSlot(order[i])
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", bar, "TOPLEFT", Round(PADDING + s[1] - h - minX), -Round(PADDING + maxY - (s[2] + h)))
+		ApplyDirection(b, s[3])
+	end
+	bar:SetSize(Round(maxX - minX + PADDING * 2), Round(maxY - minY + PADDING * 2))
+end
+Layout()
 
 -- ---------------------------------------------------------------------------
 -- Totem lifetime (engine timers; see Totems.lua)
@@ -309,8 +526,12 @@ local function UpdateTotem(b)
 	b.duration = state.duration
 	b.expires = state.active and (state.startTime + state.duration) or nil
 	b.activeSpell = Totems:GetActiveSpell(slot, state)
+	b.startTime = Totems:GetStartTime(slot, state)
 	b.mismatch = (b.activeSpell and b.spellID and b.activeSpell ~= b.spellID) and true or false
-	if not InCombatLockdown() then b.activeClick:SetShown(b.mismatch) end
+	if not InCombatLockdown() then
+		b.activeClick:SetAttribute("spell1", b.mismatch and Spells:GetCastValue(b.activeSpell) or nil)
+		b.activeClick:SetShown(b.mismatch)
+	end
 
 	if state.active == false then
 		-- Known empty.
@@ -323,7 +544,7 @@ local function UpdateTotem(b)
 		return
 	end
 
-	-- Where the active totem is drawn: the button, or the small icon above it.
+	-- Where the active totem is drawn: the button, or the small icon beside it.
 	local target = b.mismatch and a or b
 	if b.mismatch then
 		b.icon:SetTexture(nil)
@@ -355,6 +576,13 @@ local function UpdateTotem(b)
 	else
 		Totems:UnbindCountdownText(target.timer)
 		if not state.active then target.timer:SetText("") end
+	end
+end
+
+-- Dismiss feedback for the button of a slot (e.g. from a recommendation icon).
+function TotemBar:PlayDismiss(slot)
+	for _, b in ipairs(buttons) do
+		if b.slot.id == slot then PlayDismiss(b) end
 	end
 end
 
@@ -458,14 +686,41 @@ end
 -- ---------------------------------------------------------------------------
 -- Ticker: fallback timers (readable values only) and tints
 -- ---------------------------------------------------------------------------
+-- Fade when idle: out of combat with no totem down, the bar fades to the set
+-- opacity. Full while unlocked, hovered or with a flyout open. SetAlpha isn't
+-- protected, so this also works in combat.
+local FADE_SPEED = 3 -- alpha per second
+local function IdleAlpha()
+	local cfg = ns.char
+	if not cfg or not cfg.bar.fadeIdle or not cfg.bar.locked or InCombatLockdown() then return 1 end
+	if bar:IsMouseOver() then return 1 end
+	for _, b in ipairs(buttons) do
+		if b.active or b.activeSpell then return 1 end
+		if b.flyout and b.flyout:IsShown() then return 1 end
+	end
+	return cfg.bar.idleAlpha
+end
+
+local function UpdateFade(elapsed)
+	local target, alpha = IdleAlpha(), bar:GetAlpha()
+	if alpha == target then return end
+	local step = FADE_SPEED * elapsed
+	if math.abs(target - alpha) <= step then alpha = target
+	elseif target > alpha then alpha = alpha + step
+	else alpha = alpha - step end
+	bar:SetAlpha(alpha)
+end
+
 local textThrottle, tintThrottle = 0, 0
 bar:SetScript("OnUpdate", function(_, elapsed)
+	UpdateFade(elapsed)
 	textThrottle = textThrottle + elapsed
 	tintThrottle = tintThrottle + elapsed
 
 	if textThrottle >= 0.1 then
 		textThrottle = 0
 		local now = GetTime()
+		for _, b in ipairs(buttons) do UpdatePulse(b, now) end
 		for _, b in ipairs(buttons) do
 			if b.active then
 				local remaining = b.expires - now
@@ -542,19 +797,37 @@ function TotemBar:SetShowBackground(show)
 	ApplyBackground()
 end
 
-function TotemBar:SetDecorated(on)
-	ns.char.bar.decorated = on
+-- style: "blizzard", "plain" or "shadow" (see Widgets.lua).
+function TotemBar:SetStyle(style)
+	ns.char.bar.style = style
 	for _, b in ipairs(buttons) do
-		Widgets.ApplyDecoration(on, b.border, b.icon, b.placeholder)
-		Widgets.ApplyDecoration(on, b.activeIcon.border, b.activeIcon.icon)
-		Flyout:ApplyDecoration(b, on)
+		Widgets.ApplyStyle(b, b.border, BUTTON_SIZE, b.icon, b.placeholder)
+		Widgets.ApplyStyle(b.activeIcon, b.activeIcon.border, ACTIVE_SIZE, b.activeIcon.icon)
+		Flyout:ApplyStyle(b)
 	end
-	if ns.Recommend then ns.Recommend:ApplyDecoration(on) end
+end
+
+local function ApplyLayout()
+	ns:RunOutOfCombat("TotemBar:Layout", Layout)
 end
 
 function TotemBar:SetSpacing(spacing)
 	ns.char.bar.spacing = spacing
-	ns:RunOutOfCombat("TotemBar:Layout", function() Layout(spacing) end)
+	ApplyLayout()
+end
+
+function TotemBar:SetLayout(key)
+	ns.char.bar.layout = key
+	ApplyLayout()
+end
+
+-- Moves the button at layout position index by delta positions (swapping).
+function TotemBar:Move(index, delta)
+	local order = self:GetOrder()
+	local j = index + delta
+	if not order[index] or not order[j] then return end
+	order[index], order[j] = order[j], order[index]
+	ApplyLayout()
 end
 
 function TotemBar:IsLocked() return ns.char.bar.locked end
@@ -570,7 +843,7 @@ ns:OnInit(function()
 	TotemBar:ApplyPosition()
 	TotemBar:SetSpacing(ns.char.bar.spacing)
 	TotemBar:SetShowBackground(ns.char.bar.showBackground)
-	TotemBar:SetDecorated(ns.char.bar.decorated)
+	TotemBar:SetStyle(Widgets.GetStyle())
 	TotemBar:SetLocked(ns.char.bar.locked)
 	TotemBar:UpdateHotkeys()
 end)
@@ -585,11 +858,11 @@ ns:RegisterEvent("PLAYER_TOTEM_UPDATE", function() TotemBar:UpdateTotems() end)
 -- Duration objects are fixed spans: re-fetch whenever cooldowns change.
 ns:RegisterEvent("SPELL_UPDATE_COOLDOWN", function() TotemBar:UpdateCooldowns() end)
 ns:RegisterEvent("UPDATE_BINDINGS", function() TotemBar:UpdateHotkeys() end)
--- Fires just before combat lockdown: the last chance to show protected frames.
--- Active-icon click layers stay enabled through combat, since a different
--- totem may go down mid-fight and they can't be shown then.
+-- Without secure snippets nothing can show the active-icon click layers in
+-- combat, so they stay enabled above every button. PLAYER_REGEN_DISABLED
+-- fires just before combat lockdown: the last chance to show them.
 ns:RegisterEvent("PLAYER_REGEN_DISABLED", function()
-	if not ns.isShaman then return end
+	if not ns.isShaman or Flyout.secure then return end
 	for _, b in ipairs(buttons) do b.activeClick:Show() end
 end)
 -- Secret values clear after combat; resync.

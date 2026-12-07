@@ -20,14 +20,19 @@ ns.defaults = {
 			scale = 1.0,
 			point = "CENTER", relativePoint = "CENTER", x = 0, y = -180,
 			showBackground = false,
-			decorated = true, -- button borders
+			style = "blizzard", -- button style: "blizzard", "plain" or "shadow"
 			spacing = 6, -- pixels between buttons
+			layout = "horizontal_up", -- see TotemBar.LAYOUTS
+			order = { 2, 1, 3, 4 }, -- slot ids in layout position order
+			fadeIdle = true, -- fade out of combat with no totem down
+			idleAlpha = 0.5, -- opacity when faded
 		},
 		hideBlizzardBar = true,  -- hide Blizzard's totem bar (MultiCastActionBarFrame)
 		syncTotemSet = true,     -- program Call of the Elements with Pinne's totems
 		-- Totem cast by each slot's button: [slot] = rank 1 spell ID (1=Fire 2=Earth 3=Water 4=Air)
 		assigned = { [1] = 3599, [2] = 8071, [3] = 5394, [4] = 8512 },
 		showRange = true,
+		pulse = true,            -- flash totems on each tick of their periodic effect
 		-- Recommended totems: glow when a totem is needed right now.
 		recommend = { fear = true, poison = true, disease = true },
 	},
@@ -115,6 +120,12 @@ function ns:OnInit(fn) table.insert(initCallbacks, fn) end
 ns:RegisterEvent("ADDON_LOADED", function(_, name)
 	if name ~= ADDON_NAME then return end
 	PinneDB = ApplyDefaults(PinneDB or {}, ns.defaults.global)
+	-- Older versions had an on/off border toggle instead of button styles.
+	local oldBar = PinneCharDB and PinneCharDB.bar
+	if oldBar and oldBar.decorated ~= nil then
+		if oldBar.style == nil then oldBar.style = oldBar.decorated and "blizzard" or "plain" end
+		oldBar.decorated = nil
+	end
 	PinneCharDB = ApplyDefaults(PinneCharDB or {}, ns.defaults.char)
 	ns.db = PinneDB
 	ns.char = PinneCharDB
