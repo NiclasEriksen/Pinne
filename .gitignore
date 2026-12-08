@@ -1,5 +1,7 @@
+.idea/
+*.swp
+tools/types/
+luac.out
 .DS_Store
 Thumbs.db
-*.swp
-.idea/
 .vscode/

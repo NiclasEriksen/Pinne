@@ -1,4 +1,4 @@
-"""Generates Pinne's button style textures (run from the addon folder).
+"""Generates Pinne's button style textures. Run from the addon folder: python3 tools/make_textures.py
 
 Media/shadow.png  soft black ring, half inside and half outside the icon edge.
                   Drawn at 4/3 of the icon size; the icon spans the middle 96px.

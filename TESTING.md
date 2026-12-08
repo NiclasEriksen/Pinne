@@ -1,7 +1,8 @@
 # In-game tests still to do
 
 Things that are implemented but not yet verified in-game. Tick them off (or
-note what broke) as they get tested.
+note what broke) as they get tested. (The test suite, tools/check.sh, covers
+the logic against a simulated client; this list is about the real one.)
 
 ## Blocked until the totems are learned
 

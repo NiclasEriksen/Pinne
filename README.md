@@ -1,57 +1,37 @@
 # Pinne
 
-A World of Warcraft (WoW: Forever) addon focused purely on totem management.
+Totem management for the shaman, for World of Warcraft: Forever. One bar, one button per element, and only what
+helps you keep the right totems down.
 
-## Features
-- Totem bar with one button per element (Earth, Fire, Water, Air)
-  - Left-click / keybind: cast the totem assigned to that element (highest known rank)
-  - Right-click: dismiss that element's totem
-  - Mouseover: flyout with that element's known totems (works in combat)
-    - Left-click a totem: cast it once
-    - Right-click a totem: make it the button's totem
-  - If the active totem isn't the button's totem, it's shown with its timer above the button
-- Totem lifetime: bar under each button plus countdown text, drawn by the game's
-  engine timers so it keeps working in combat (yellow at 10s, red at 5s)
-- Spell cooldown sweep on each button
-- Recommended totems glow when needed: Poison and Disease Cleansing (you or party
-  poisoned/diseased), Tremor (fear casts seen, learned fear casters and bosses, you feared,
-  party crowd-controlled during a fear threat). The slot's
-  button glows; the totem's flyout entry glows too, cast it from there. See TESTING.md for what's still unverified.
-- Out of mana (blue) and out of totem range (red) tints
-- Button styles: Blizzard, Plain, Shadow or Round (circular icons in a gold ring; flyouts stay square)
-- Ten bar layouts (horizontal up/down, vertical left/right, 2x2 square up-down or left-right, star, WASD,
-  horizontal and vertical eye); flyouts and active-totem icons open outward, spacing spreads the layout.
-  Element order on the bar is configurable
-- Timer bars beside the buttons can be turned off (the layout tightens up)
-- Fade when idle: out of combat with no totem down, the bar fades (opacity adjustable)
-- Right-click dismisses a totem, with a red shrink animation
-- Programs Call of the Elements with the bar's totems, and hides Blizzard's totem bar (both optional)
-- Keybindings under Key Bindings > AddOns > Pinne
-- Settings under Options > AddOns > Pinne
+- **Cast and dismiss**: left-click (or its keybind) casts the element's totem at your highest rank, right-click
+  dismisses it. Hover a button for its **flyout** of every totem of that element you know: left-click one to cast
+  it, right-click to make it the button's totem. All of it works in combat.
+- **Timers that keep working in combat**: a bar and a countdown on each button, drawn by the game itself (yellow
+  at 10 seconds, red at 5). The cooldown sweep shows on the button too. If another totem of the element is down,
+  it shows in a small icon beside the button, which casts it again or dismisses it.
+- **Out of range** (red) and **out of mana** (blue), and a flash on each tick of totems that pulse (Tremor,
+  the cleansing totems, Healing Stream, Mana Spring, Magma, Earthbind, Mana Tide). Range isn't known inside
+  instances, where the game hides your position.
+- **Recommended totems** glow on the bar and in the flyout when they're needed: Poison or Disease Cleansing while
+  you or a party member has one; Tremor when a fear is coming (a fear cast seen, a mob or boss known to fear,
+  learned as you play), when you're feared, charmed or asleep, or when a party member is crowd-controlled during
+  a fear threat.
+- **Ten layouts**: a row (expanding up or down), a column (left or right), a 2x2 square, a star, a WASD, and
+  two "eyes". Flyouts open outward from each button and the spacing slider spreads the layout. The order of the
+  elements is yours to set.
+- **Four button styles**: Blizzard, Plain, Shadow and Round. Timer bars and keybind text can be turned off, and
+  the bar can fade out of combat while no totem is down.
+- **Call of the Elements** is kept set to your bar's totems, and Blizzard's own totem bar is hidden (both
+  optional).
 
-## Commands
-- `/pinne` – open settings
-- `/pinne lock` / `/pinne unlock` – lock or unlock the totem bar
-- `/pinne reset` – reset bar position
-- `/pinne minimap` – toggle the minimap button
-- `/pinne fear` / `/pinne fear reset` – show or forget learned fear casters
+Settings are under Options > AddOns > Pinne, keybindings under Key Bindings > AddOns > Pinne.
 
-## Files
-- `Core.lua` – namespace, saved variables, events, combat deferral, slash commands
-- `Totems.lua` – totem slot state, engine duration objects, countdown text binding
-- `Spells.lua` – totem spell database (Forever rank lists) and known-spell queries
-- `Range.lua` – distance to your totems, measured from where each was dropped
-- `Widgets.lua` – shared action-button look and styles, cooldown and mana helpers
-- `Flyout.lua` – mouseover totem list (secure snippets for combat)
-- `TotemBar.lua` – the totem bar
-- `FearWatch.lua` – fear threat detection and learned fear casters for Tremor
-- `Recommend.lua` – recommended totem glows (engine aura containers)
-- `BlizzardBar.lua` – Call of the Elements programming, hiding Blizzard's totem bar
-- `Minimap.lua` – minimap button
-- `Settings.lua` – options panel
-- `Bindings.xml` – keybinding definitions
-- `Media/` – style textures, generated by `Tools/make_textures.py`
+```
+/pinne                  open the settings
+/pinne lock | unlock    lock or unlock the bar (unlocked, drag it by its edge)
+/pinne reset            put the bar back where it started
+/pinne minimap          show or hide the minimap button
+/pinne fear [reset]     how many fear casters have been learned (reset: forget them)
+```
 
-## Notes
-- Spells are identified by ID, not name: some names are encrypted on Forever.
-- Range uses your position, which the game hides inside instances; there it is unknown.
+Development: `tools/check.sh` (lint, types, tests); see CLAUDE.md.

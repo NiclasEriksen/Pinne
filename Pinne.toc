@@ -1,12 +1,20 @@
 ## Interface: 16001
 ## Title: Pinne
 ## Notes: Focused totem management: totem bar, durations, range and cooldowns.
-## Author: Pinne
-## Version: 0.1.0
-## IconTexture: Interface\Icons\Spell_Nature_StoneSkinTotem
+## Author: Hjelp
+#@debug@
+## Version: dev
+#@end-debug@
+#@non-debug@
+# ## Version: @project-version@
+#@end-non-debug@
+## X-Flavor: forever
 ## SavedVariables: PinneDB
 ## SavedVariablesPerCharacter: PinneCharDB
+## Category: Class
+## IconTexture: Interface\Icons\Spell_Nature_StoneSkinTotem
 
+# Load order matters: each file only uses what is above it
 Core.lua
 Totems.lua
 Spells.lua
