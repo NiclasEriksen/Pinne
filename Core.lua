@@ -26,6 +26,8 @@ ns.defaults = {
 			order = { 2, 1, 3, 4 }, -- slot ids in layout position order
 			fadeIdle = true, -- fade out of combat with no totem down
 			idleAlpha = 0.5, -- opacity when faded
+			showLifeBar = true, -- totem lifetime bar beside each button
+			showHotkeys = true, -- keybind text on the buttons
 		},
 		hideBlizzardBar = true,  -- hide Blizzard's totem bar (MultiCastActionBarFrame)
 		syncTotemSet = true,     -- program Call of the Elements with Pinne's totems

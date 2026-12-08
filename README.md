@@ -18,10 +18,11 @@ A World of Warcraft (WoW: Forever) addon focused purely on totem management.
   party crowd-controlled during a fear threat). The slot's
   button glows; the totem's flyout entry glows too, cast it from there. See TESTING.md for what's still unverified.
 - Out of mana (blue) and out of totem range (red) tints
-- Button styles: Blizzard, Plain or Shadow
-- Nine bar layouts (horizontal up/down, vertical left/right, 2x2 square up-down or left-right, star,
+- Button styles: Blizzard, Plain, Shadow or Round (circular icons in a gold ring; flyouts stay square)
+- Ten bar layouts (horizontal up/down, vertical left/right, 2x2 square up-down or left-right, star, WASD,
   horizontal and vertical eye); flyouts and active-totem icons open outward, spacing spreads the layout.
   Element order on the bar is configurable
+- Timer bars beside the buttons can be turned off (the layout tightens up)
 - Fade when idle: out of combat with no totem down, the bar fades (opacity adjustable)
 - Right-click dismisses a totem, with a red shrink animation
 - Programs Call of the Elements with the bar's totems, and hides Blizzard's totem bar (both optional)

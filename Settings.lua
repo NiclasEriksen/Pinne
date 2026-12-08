@@ -193,7 +193,7 @@ local scaleSlider = Slider(left, "PinneScaleSlider", 0.5, 2.0, 0.05, "50%", "200
 	function(v) return ("Scale: %d%%"):format(v * 100 + 0.5) end,
 	function(v) ns.TotemBar:SetScale(v) end)
 
-local spacingSlider = Slider(left, "PinneSpacingSlider", 0, 20, 1, "0", "20",
+local spacingSlider = Slider(left, "PinneSpacingSlider", 0, 30, 1, "0", "30",
 	function(v) return ("Button Spacing: %d"):format(v) end,
 	function(v) ns.TotemBar:SetSpacing(v) end)
 
@@ -203,6 +203,15 @@ local lockCheck = Checkbox(right, "Lock totem bar",
 
 local backgroundCheck = Checkbox(right, "Show background", "Shows a background behind the totem bar.",
 	function(checked) ns.TotemBar:SetShowBackground(checked) end)
+
+local lifeBarCheck = Checkbox(right, "Show timer bars",
+	"Shows a bar beside each button that drains as its totem's time runs out. "
+	.. "Without them the buttons sit closer together.",
+	function(checked) ns.TotemBar:SetShowLifeBars(checked) end)
+
+local hotkeyCheck = Checkbox(right, "Show keybinds",
+	"Shows each button's keybind in its corner. Bind keys under Key Bindings > AddOns > Pinne.",
+	function(checked) ns.TotemBar:SetShowHotkeys(checked) end)
 
 local fadeCheck = Checkbox(right, "Fade when idle",
 	"Fades the totem bar out of combat while no totem is down. Shows fully again on mouseover "
@@ -381,6 +390,8 @@ function SettingsPanel_:Refresh()
 	spacingSlider:Refresh(bar.spacing)
 	lockCheck:SetChecked(ns.TotemBar:IsLocked())
 	backgroundCheck:SetChecked(bar.showBackground)
+	lifeBarCheck:SetChecked(bar.showLifeBar)
+	hotkeyCheck:SetChecked(bar.showHotkeys)
 	fadeCheck:SetChecked(bar.fadeIdle)
 	fadeSlider:Refresh(bar.idleAlpha)
 	RefreshRows()

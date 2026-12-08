@@ -210,7 +210,7 @@ function Flyout:Refresh(b)
 		fb.spellID = id
 		fb:SetAttribute("spell1", ns.Spells:GetCastValue(id))
 		fb.icon:SetTexture(ns.Spells:GetIcon(id))
-		Widgets.ApplyStyle(fb, fb.border, SIZE, fb.icon)
+		Widgets.ApplyStyleAs(Widgets.FlyoutStyle(), fb, fb.border, SIZE, fb.icon)
 		fb:Show()
 	end
 	for i = #known + 1, #f.buttons do f.buttons[i]:Hide() end
@@ -269,7 +269,7 @@ end
 function Flyout:ApplyStyle(b)
 	local f = b.flyout
 	if not f then return end
-	for _, fb in ipairs(f.buttons) do Widgets.ApplyStyle(fb, fb.border, SIZE, fb.icon) end
+	for _, fb in ipairs(f.buttons) do Widgets.ApplyStyleAs(Widgets.FlyoutStyle(), fb, fb.border, SIZE, fb.icon) end
 end
 
 -- Highlights the assigned totem. Insecure, safe in combat.

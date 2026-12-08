@@ -152,6 +152,7 @@ local function PlayDismiss(b)
 	g:ClearAllPoints()
 	g:SetAllPoints(target)
 	Widgets.SetIconSafe(g.icon, Totems:Query(b.slot.id).icon)
+	Widgets.ApplyMask(g, g.icon, g.flash)
 	g.flash:SetAlpha(0)
 	g.ring:SetAlpha(0)
 	g.anim:Stop()
@@ -197,12 +198,15 @@ local function GetPulse(f, color)
 	local fade = rg:CreateAnimation("Alpha"); fade:SetFromAlpha(0.8); fade:SetToAlpha(0); fade:SetDuration(0.45)
 	anims[2] = rg
 	f.pulse = anims
+	f.pulseFlash = flash
 	return anims
 end
 
 local function PlayPulse(b)
 	local f = b.mismatch and b.activeIcon or b
-	for _, anim in ipairs(GetPulse(f, b.slot.color)) do
+	local anims = GetPulse(f, b.slot.color)
+	Widgets.ApplyMask(f, f.pulseFlash)
+	for _, anim in ipairs(anims) do
 		anim:Stop()
 		anim:Play()
 	end
@@ -356,6 +360,11 @@ end
 -- pushes the buttons apart along the layout's own axes.
 local LIFE = 3 + LIFEBAR_HEIGHT -- how far the lifetime bar reaches past the button
 
+local function ShowLifeBars()
+	local cfg = (ns.char and ns.char.bar) or ns.defaults.char.bar
+	return cfg.showLifeBar ~= false
+end
+
 local function Line(dx, dy, dir)
 	return function(S, g)
 		local u, t = S + g, {}
@@ -392,6 +401,15 @@ local LAYOUTS = {
 	  place = function(S, g, L)
 		local d = S + g + L
 		return { { 0, d, "UP" }, { -d, 0, "LEFT" }, { d, 0, "RIGHT" }, { 0, -d, "DOWN" } }
+	  end },
+	-- WASD: a row of three with one above the middle. The top and middle
+	-- buttons expand up/down with their lifetime bars between them; the outer
+	-- ones expand sideways with theirs towards the middle.
+	{ key = "wasd", name = "WASD",
+	  positions = { "Top", "Left", "Middle", "Right" },
+	  place = function(S, g, L)
+		local w, h = S + g + L, S + g + 2 * L
+		return { { 0, h, "UP" }, { -w, 0, "LEFT" }, { 0, 0, "DOWN" }, { w, 0, "RIGHT" } }
 	  end },
 	-- Eyes: like the star, but the middle pair touches (spacing apart).
 	{ key = "eye_horizontal", name = "Eye, horizontal",
@@ -478,17 +496,19 @@ end
 local function Layout()
 	local cfg = BarConfig()
 	local S, h = BUTTON_SIZE, BUTTON_SIZE / 2
-	local spots = TotemBar:GetLayout().place(S, cfg.spacing or DEFAULT_SPACING, LIFE)
+	-- Without lifetime bars, no room is kept for them.
+	local life = ShowLifeBars() and LIFE or 0
+	local spots = TotemBar:GetLayout().place(S, cfg.spacing or DEFAULT_SPACING, life)
 
 	-- Bounding box of the buttons and their lifetime bars.
 	local minX, maxX, minY, maxY = math.huge, -math.huge, math.huge, -math.huge
 	for _, s in ipairs(spots) do
 		local x, y, dir = s[1], s[2], s[3]
 		local l, r, t, btm = x - h, x + h, y + h, y - h
-		if dir == "UP" then btm = btm - LIFE
-		elseif dir == "DOWN" then t = t + LIFE
-		elseif dir == "LEFT" then r = r + LIFE
-		else l = l - LIFE end
+		if dir == "UP" then btm = btm - life
+		elseif dir == "DOWN" then t = t + life
+		elseif dir == "LEFT" then r = r + life
+		else l = l - life end
 		minX, maxX = math.min(minX, l), math.max(maxX, r)
 		minY, maxY = math.min(minY, btm), math.max(maxY, t)
 	end
@@ -565,7 +585,7 @@ local function UpdateTotem(b)
 			b.engineTimer = pcall(b.lifeBar.SetTimerDuration, b.lifeBar, d, Interp, Dir.RemainingTime) and true or false
 		end
 		if not b.engineTimer then b.lifeBar:SetMinMaxValues(0, 1) end
-		b.lifeBar:SetShown(b.engineTimer or state.active)
+		b.lifeBar:SetShown(ShowLifeBars() and (b.engineTimer or state.active) and true or false)
 	end
 
 	-- Countdown text: written and coloured by the game when possible,
@@ -677,6 +697,7 @@ local function UpdateHotkey(b)
 		text = (ok and short) or key
 	end
 	b.hotkey:SetText(text)
+	b.hotkey:SetShown(ns.char.bar.showHotkeys ~= false)
 end
 
 function TotemBar:UpdateHotkeys()
@@ -813,6 +834,18 @@ end
 
 function TotemBar:SetSpacing(spacing)
 	ns.char.bar.spacing = spacing
+	ApplyLayout()
+end
+
+function TotemBar:SetShowHotkeys(show)
+	ns.char.bar.showHotkeys = show
+	self:UpdateHotkeys()
+end
+
+-- Lifetime bars on/off; the layout closes or reopens the room they take.
+function TotemBar:SetShowLifeBars(show)
+	ns.char.bar.showLifeBar = show
+	self:UpdateTotems()
 	ApplyLayout()
 end
 
