@@ -1,6 +1,8 @@
 -- Pinne: minimap button, styled like the default tracking button.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.Minimap
 local MinimapButton = {}
 ns.Minimap = MinimapButton
 

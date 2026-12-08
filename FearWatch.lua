@@ -8,8 +8,10 @@
 -- Learning is automatic and saved account-wide (PinneDB.fear). Everything is
 -- read defensively: in combat, and in instances (where mob identity is hidden),
 -- many of these values can be secret and are then simply skipped.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.FearWatch
 local FearWatch = {}
 ns.FearWatch = FearWatch
 

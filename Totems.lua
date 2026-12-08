@@ -1,8 +1,10 @@
 -- Pinne: totem data and state queries.
 -- Reads all four slots via GetTotemInfo on PLAYER_TOTEM_UPDATE (the event's slot argument is unreliable
 -- on Forever) and guard against Midnight secret values in combat.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.Totems
 local Totems = {}
 ns.Totems = Totems
 

@@ -5,8 +5,10 @@
 -- collide (Flametongue Totem vs Flametongue Weapon). Rank lists are Forever's
 -- own (it stops at the level 60 ranks).
 -- Spells that don't exist on this client simply never report as known.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.Spells
 local Spells = {}
 ns.Spells = Spells
 

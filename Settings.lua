@@ -1,7 +1,9 @@
 -- Pinne: settings panel, registered in the game's Options > AddOns.
 -- One scrollable page in sections: Bar, Buttons, Recommended Totems, General.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.Settings
 local SettingsPanel_ = {}
 ns.Settings = SettingsPanel_
 

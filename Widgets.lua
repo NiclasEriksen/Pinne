@@ -1,6 +1,8 @@
 -- Pinne: shared button pieces for the bar and the flyouts.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 
+---@class Pinne.Widgets
 local Widgets = {}
 ns.Widgets = Widgets
 
@@ -141,7 +143,7 @@ function Widgets.ApplyStyleAs(style, frame, border, size, ...)
 		end
 	end
 	-- Square hover/pressed art would poke out of a shaped icon.
-	if frame.GetHighlightTexture then
+	if frame:IsObjectType("Button") then
 		SetMasked(frame, masked, frame:GetHighlightTexture())
 		SetMasked(frame, masked, frame:GetPushedTexture())
 	end

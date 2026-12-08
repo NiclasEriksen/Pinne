@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.1",
+  "workspace.library": [
+    "tools/types"
+  ],
+  "workspace.ignoreDir": [
+    "tools"
+  ],
+  "diagnostics.globals": [
+    "PinneDB",
+    "PinneCharDB",
+    "SLASH_PINNE1",
+    "BINDING_HEADER_PINNE",
+    "SlashCmdList"
+  ],
+  "diagnostics.disable": [
+    "undefined-global",
+    "need-check-nil",
+    "cast-local-type",
+    "assign-type-mismatch",
+    "param-type-mismatch"
+  ]
+}

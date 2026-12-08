@@ -20,9 +20,11 @@
 -- (readable for the player); for party members, on an active fear threat,
 -- since their loss-of-control info is secret. A proactive glow (plain Lua
 -- frame, no debuff needed) shows during a fear threat too.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 local Spells = ns.Spells
 
+---@class Pinne.Recommend
 local Recommend = {}
 ns.Recommend = Recommend
 

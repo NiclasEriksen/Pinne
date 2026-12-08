@@ -6,9 +6,11 @@
 -- (bar under the button + countdown text), mana and range tints. When the
 -- active totem isn't the assigned one, it's shown in a small "active" icon
 -- beside the button (on its flyout side) instead, and the button shows the assigned totem.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 local Totems, Spells, Range, Widgets, Flyout = ns.Totems, ns.Spells, ns.Range, ns.Widgets, ns.Flyout
 
+---@class Pinne.TotemBar
 local TotemBar = {}
 ns.TotemBar = TotemBar
 
@@ -366,7 +368,7 @@ local function ShowLifeBars()
 end
 
 local function Line(dx, dy, dir)
-	return function(S, g)
+	return function(S, g, _) -- (the lifetime bars sit beside a line: no room between)
 		local u, t = S + g, {}
 		for i = 0, 3 do t[i + 1] = { i * u * dx, i * u * dy, dir } end
 		return t
@@ -596,13 +598,6 @@ local function UpdateTotem(b)
 	else
 		Totems:UnbindCountdownText(target.timer)
 		if not state.active then target.timer:SetText("") end
-	end
-end
-
--- Dismiss feedback for the button of a slot (e.g. from a recommendation icon).
-function TotemBar:PlayDismiss(slot)
-	for _, b in ipairs(buttons) do
-		if b.slot.id == slot then PlayDismiss(b) end
 	end
 end
 

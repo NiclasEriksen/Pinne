@@ -7,9 +7,11 @@
 -- game's restricted environment. Snippets were broken on early Forever builds
 -- (fixed in 1.60.1.70009), so they are probed first; if they
 -- don't work the flyout falls back to out-of-combat only.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 local Widgets = ns.Widgets
 
+---@class Pinne.Flyout
 local Flyout = {}
 ns.Flyout = Flyout
 

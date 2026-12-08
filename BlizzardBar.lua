@@ -5,9 +5,11 @@
 -- 2. Optionally hides the bar, since Pinne replaces it.
 --
 -- Both touch protected Blizzard frames/actions, so they only run out of combat.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 local Spells = ns.Spells
 
+---@class Pinne.BlizzardBar
 local BlizzardBar = {}
 ns.BlizzardBar = BlizzardBar
 

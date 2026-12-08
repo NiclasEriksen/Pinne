@@ -1,5 +1,7 @@
 -- Pinne: core namespace, saved variables, event dispatch and slash commands.
-local ADDON_NAME, ns = ...
+local ADDON_NAME = ...
+---@class Pinne
+local ns = select(2, ...)
 
 ns.name = ADDON_NAME
 ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata)(ADDON_NAME, "Version") or "dev"

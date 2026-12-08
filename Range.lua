@@ -5,9 +5,11 @@
 -- the distance from there is the range. Buff-based detection doesn't work in
 -- combat (auras are secret), while UnitPosition stays readable in the open
 -- world. Inside instances UnitPosition returns nothing, so range is unknown.
-local _, ns = ...
+---@class Pinne
+local ns = select(2, ...)
 local Spells = ns.Spells
 
+---@class Pinne.Range
 local Range = {}
 ns.Range = Range
 
