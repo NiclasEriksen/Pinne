@@ -1,0 +1,240 @@
+-- Settings.lua, Minimap.lua and the slash commands: the options page (every control does what it says and shows
+-- what's saved), opening it without tainting the options window, and the minimap button.
+return function(test, H)
+    test("/pinne opens the options page, untainted; again closes it", function()
+        local w, c = H.Setup()
+        local page = c.env.PinneSettingsPanel
+        H.no(page:IsVisible())
+        c:Slash("")
+        H.ok(page:IsVisible())
+        H.no(c.taintedSettings, "opened from the game's side")
+        H.match(c:SettingsText(), "^Pinne | dev | Totem management")
+        c:Slash("")
+        H.no(page:IsVisible())
+        -- Another addon's page open: /pinne switches to ours.
+        c.env.SettingsPanel:Show()
+        page:Hide()
+        c:Slash("")
+        H.ok(page:IsVisible())
+    end)
+
+    test("opening without C_SettingsUtil: Settings.OpenToCategory; closing with HideUIPanel", function()
+        local w, c = H.Setup({ patch = function(env) env.C_SettingsUtil = nil end })
+        c:Slash("")
+        H.ok(c.env.PinneSettingsPanel:IsVisible())
+        H.ok(c.taintedSettings)
+        c:Slash("")
+        H.no(c.env.SettingsPanel:IsShown())
+        -- OpenToCategory refusing an id: given the category.
+        c.env.Settings.OpenToCategory = function(x)
+            if type(x) == "number" then error("no") end
+            c:ShowCategory(x.id)
+        end
+        c:Slash("")
+        H.ok(c.env.PinneSettingsPanel:IsVisible())
+    end)
+
+    test("an old client: the Interface Options' category instead", function()
+        local w, c = H.Setup({ quirks = { noSettings = true }, patch = function(env, cl)
+            env.InterfaceOptions_AddCategory = function(panel) cl.oldCategory = panel end
+            env.InterfaceOptionsFrame_OpenToCategory = function(panel) panel:Show(); cl.oldOpens = (cl.oldOpens or 0) + 1 end
+        end })
+        H.eq(c.oldCategory, c.env.PinneSettingsPanel)
+        c:Slash("")
+        H.eq(c.oldOpens, 2, "twice: the first may only open the window")
+        H.ok(c.env.PinneSettingsPanel:IsVisible())
+        local w2, c2 = H.Setup({ quirks = { noSettings = true } })
+        c2:Slash("")
+        H.no(c2.env.PinneSettingsPanel:IsVisible(), "nowhere to show it")
+    end)
+
+    test("the page shows what's saved", function()
+        local w, c = H.Setup({ saved = { PinneCharDB = { bar = { locked = true, scale = 1.25, spacing = 12,
+            layout = "star", style = "round", showLifeBar = false, showHotkeys = false, idleAlpha = 0.3 },
+            showRange = false, recommend = { poison = false } } } })
+        c:OpenSettings()
+        H.ok(c:Setting("Lock totem bar"):GetChecked())
+        H.no(c:Setting("Show timer bars"):GetChecked())
+        H.no(c:Setting("Show keybinds"):GetChecked())
+        H.no(c:Setting("Show when out of totem range"):GetChecked())
+        H.no(c:Setting("Poison Cleansing Totem on poison"):GetChecked())
+        H.ok(c:Setting("Disease Cleansing Totem on disease"):GetChecked())
+        H.eq(c:Setting("PinneScaleSlider"):GetValue(), 1.25)
+        H.eq(c:Setting("PinneScaleSlider").Text.text, "Scale: 125%")
+        H.eq(c:Setting("PinneSpacingSlider").Text.text, "Button Spacing: 12")
+        H.eq(c:Setting("PinneFadeSlider").Text.text, "Idle Opacity: 30%")
+        H.eq(c:Setting("PinneLayoutDropdown").Text.text, "Star")
+        H.eq(c:Setting("PinneStyleDropdown").Text.text, "Round")
+        H.match(c:SettingsText(), "Top | Earth | Left | Fire | Right | Water | Bottom | Air")
+        H.eq(c:Setting("PinneTotemDropdown1").Text.text, "Stoneskin Totem")
+    end)
+
+    test("every checkbox and slider changes its setting", function()
+        local w, c = H.Setup()
+        c:OpenSettings()
+        local ch = c.ns.char
+        local sounds = c.sounds or 0
+        c:Setting("Lock totem bar"):Click()
+        H.ok(ch.bar.locked)
+        H.ok((c.sounds or 0) > sounds, "a click sound")
+        c:Setting("Show background"):Click()
+        H.ok(ch.bar.showBackground)
+        H.eq(c.ns.TotemBar.frame.backdropColor[4], 0.6)
+        c:Setting("Show timer bars"):Click()
+        H.no(ch.bar.showLifeBar)
+        c:Setting("Show keybinds"):Click()
+        H.no(ch.bar.showHotkeys)
+        c:Setting("Fade when idle"):Click()
+        H.no(ch.bar.fadeIdle)
+        c:Setting("Show when out of totem range"):Click()
+        H.no(ch.showRange)
+        c:Setting("Pulse on totem ticks"):Click()
+        H.no(ch.pulse)
+        c:Setting("Show minimap button"):Click()
+        H.ok(c.env.PinneDB.minimap.hide)
+        c:Setting("Hide Blizzard's totem bar"):Click()
+        H.no(ch.hideBlizzardBar)
+        c:Setting("Program Call of the Elements"):Click()
+        H.no(ch.syncTotemSet)
+        c:Setting("Poison Cleansing Totem on poison"):Click()
+        H.no(ch.recommend.poison)
+        c:Setting("PinneScaleSlider"):Drag(1.5)
+        H.eq(c.ns.TotemBar.frame:GetScale(), 1.5)
+        c:Setting("PinneSpacingSlider"):Drag(30)
+        H.eq(ch.bar.spacing, 30)
+        c:Setting("PinneFadeSlider"):Drag(0.25)
+        H.eq(ch.bar.idleAlpha, 0.25)
+        c:Setting("Reset Bar Position"):Click()
+        -- Hover: the option's tooltip.
+        c:Hover(c:Setting("Show keybinds"))
+        H.match(c.env.GameTooltip:Said(), "Key Bindings > AddOns > Pinne")
+    end)
+
+    test("the layout and style dropdowns list every choice and apply the one picked", function()
+        local w, c = H.Setup()
+        c:OpenSettings()
+        local layouts = H.Dropdown(c:Setting("PinneLayoutDropdown"))
+        H.eq(#layouts, 10)
+        H.ok(layouts[1].checked)
+        H.Entry(c:Setting("PinneLayoutDropdown"), "WASD").Pick()
+        H.eq(c.ns.char.bar.layout, "wasd")
+        H.eq(c:Setting("PinneLayoutDropdown").Text.text, "WASD")
+        H.match(c:SettingsText(), "Top | .* | Left | .* | Middle | .* | Right")
+        local styles = H.Dropdown(c:Setting("PinneStyleDropdown"))
+        H.eq(#styles, 4)
+        H.Entry(c:Setting("PinneStyleDropdown"), "Round").Pick()
+        H.eq(c.ns.char.bar.style, "round")
+        H.eq(c:Setting("PinneStyleDropdown").Text.text, "Round")
+    end)
+
+    test("the Buttons rows: arrows reorder the elements, each row's dropdown picks its element's totem", function()
+        local w, c = H.Setup({ known = { 8071, 8075, 3599, 5394, 8512 } })
+        c:OpenSettings()
+        local dd1 = c:Setting("PinneTotemDropdown1")
+        H.match(c:SettingsText(), "Left | Earth | Left middle | Fire")
+        H.eq(dd1.Text.text, "Stoneskin Totem")
+        -- Row 1's up arrow is disabled, its down arrow moves Earth after Fire.
+        local function Arrow(row, kind)
+            local dd = c:Setting("PinneTotemDropdown" .. row)
+            for _, f in ipairs(dd.parent.children) do
+                if f.kind == "Button" and f.normalTexture and f.normalTexture.tex:find("Scroll" .. kind) then
+                    local p = f.points[1]
+                    if p and p[3] == "TOPLEFT" and p[5] == dd.points[1][5] - 3 then return f end
+                    if p and p[1] == "LEFT" then
+                        local prev = p[2]
+                        if prev.points[1][5] == dd.points[1][5] - 3 then return f end
+                    end
+                end
+            end
+        end
+        H.no(Arrow(1, "Up"):IsEnabled())
+        H.no(Arrow(4, "Down"):IsEnabled())
+        Arrow(1, "Down"):Click()
+        H.eq(table.concat(c.ns.TotemBar:GetOrder(), ","), "1,2,3,4")
+        H.match(c:SettingsText(), "Left | Fire | Left middle | Earth")
+        H.eq(dd1.Text.text, "Searing Totem", "row 1's dropdown follows its element")
+        Arrow(2, "Up"):Click()
+        H.eq(table.concat(c.ns.TotemBar:GetOrder(), ","), "2,1,3,4")
+        c:Hover(Arrow(2, "Up"))
+        H.eq(c.env.GameTooltip:Said(), "Move up")
+        -- The Earth row's totems.
+        local entries = H.Dropdown(dd1)
+        H.eq(#entries, 2)
+        H.eq(entries[1].text, "Stoneskin Totem")
+        H.ok(entries[1].checked)
+        H.Entry(dd1, "Strength of Earth Totem").Pick()
+        H.eq(c.ns.char.assigned[2], 8075)
+        H.eq(dd1.Text.text, "Strength of Earth Totem")
+    end)
+
+    test("an element with no totems known: 'None known', and a disabled entry", function()
+        local w, c = H.Setup({ known = { 8071 } })
+        c:OpenSettings()
+        local dd = c:Setting("PinneTotemDropdown2") -- (Fire: second by default)
+        H.match(dd.Text.text, "None known")
+        local entries = H.Dropdown(dd)
+        H.eq(#entries, 1)
+        H.ok(entries[1].disabled)
+        -- A totem known but its name hidden: "Spell <id>".
+        w.quirks.encrypted = { [8071] = true }
+        c.ns.Settings:Refresh()
+        H.eq(c:Setting("PinneTotemDropdown1").Text.text, "Spell 8071")
+        H.eq(H.Dropdown(c:Setting("PinneTotemDropdown1"))[1].text, "Spell 8071")
+    end)
+
+    test("the page scrolls: its content is taller than the window", function()
+        local w, c = H.Setup()
+        local scroll = c.env.PinneSettingsScroll
+        local content = scroll:GetScrollChild()
+        H.ok(content:GetHeight() > 600)
+        scroll:SetSize(620, 500)
+        H.eq(content:GetWidth(), 620, "as wide as the window")
+    end)
+
+    test("the page is empty, not broken, when the bar failed to load", function()
+        local w, c = H.Setup()
+        c.ns.TotemBar.IsLocked = nil
+        c.ns.Settings:Refresh()
+        c.ns.db = nil
+        c.ns.Settings:Refresh()
+    end)
+
+    test("the minimap button: placed on the minimap's edge, dragged around it, clicks and tooltip", function()
+        local w, c = H.Setup()
+        local btn = c.env.PinneMinimapButton
+        H.ok(btn:IsShown())
+        local p = btn.points[1]
+        H.eq(p[1], "CENTER")
+        H.ok(math.abs(p[4] - math.cos(math.rad(215)) * 75) < 0.01)
+        btn:Run("OnMouseDown")
+        btn:Run("OnMouseUp")
+        btn:Run("OnDragStart")
+        H.ok(btn.highlightLocked)
+        c.cursor = { 1800, 1100 } -- (straight above the minimap's centre)
+        w:Run(0.1)
+        H.eq(c.env.PinneDB.minimap.angle, 90)
+        btn:Run("OnDragStop")
+        H.no(btn.highlightLocked)
+        btn:Click("LeftButton")
+        H.ok(c.env.PinneSettingsPanel:IsVisible())
+        btn:Click("RightButton")
+        H.ok(c.ns.TotemBar:IsLocked())
+        c:Hover(btn)
+        H.match(c.env.GameTooltip:Said(), "Right%-click:.* Unlock totem bar")
+        c:Slash("minimap")
+        H.no(btn:IsShown())
+        c:Reload()
+        H.no(c.env.PinneMinimapButton:IsShown(), "saved")
+        c:Slash("minimap")
+        H.ok(c.env.PinneMinimapButton:IsShown())
+    end)
+
+    test("a module failing to start is reported, and the rest still start", function()
+        local w, c = H.Setup({ patch = function(env)
+            env.Minimap = nil
+        end })
+        local errors = c:TakeErrors()
+        H.ok(#errors >= 1)
+        H.ok(c.env.PinneSettingsPanel, "the settings page still made")
+    end)
+end
