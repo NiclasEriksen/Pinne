@@ -113,13 +113,15 @@ function BlizzardBar:ApplyHiding()
 		-- Give the bar back: Blizzard's own rule decides whether it shows.
 		hiddenByUs = nil
 		bar:SetAlpha(1)
-		if InCombatLockdown() then
-			ns:RunOutOfCombat("BlizzardBar:ApplyHiding", function() BlizzardBar:ApplyHiding() end)
-		elseif type(bar.UpdateShownState) == "function" then
-			pcall(bar.UpdateShownState, bar)
-		else
-			bar:Show()
-		end
+		-- (in combat: once it ends, unless hiding was turned back on meanwhile)
+		ns:RunOutOfCombat("BlizzardBar:ApplyHiding", function()
+			if ns.char.hideBlizzardBar then return BlizzardBar:ApplyHiding() end
+			if type(bar.UpdateShownState) == "function" then
+				pcall(bar.UpdateShownState, bar)
+			else
+				bar:Show()
+			end
+		end)
 	end
 	applying = nil
 end
