@@ -61,18 +61,5 @@ These need Tremor Totem, Poison Cleansing Totem and Disease Cleansing Totem.
       Slider changes the faded opacity live; unchecking keeps the bar fully visible.
 - [ ] Flyout tolerates an off mouse path: drifting a little past its sides or top while moving up
       to a totem doesn't close it; going clearly away still closes it right away.
-- [ ] Settings page scrolls (mouse wheel and scroll bar) and nothing overlaps; all options still work.
-- [ ] Each of the 10 layouts (incl. WASD): buttons placed as described, flyouts and active-totem icons open outward
-      (star/eyes: each button away from the middle), lifetime bars on the inner side (vertical bars
-      drain downward on left/right-expanding buttons, engine timer and fallback). Spacing 0–30 spreads
-      them sensibly, nothing overlaps. Flyout mouse tolerance still works for left/right/down flyouts.
-- [ ] Button order arrows swap elements; position labels match the layout; totem dropdowns follow
-      the element. Changing layout/order in combat applies after combat.
-- [ ] Round button style: bar buttons and active-totem icons circular with the gold ring; hover
-      highlight, pressed art, cooldown swipe (circular, with edge), tick pulse flash and dismiss
-      animation all stay inside the circle. Flyouts keep the square Blizzard look. Switching back to
-      other styles restores square swipe/highlight.
-- [ ] "Show timer bars" off: no lifetime bars, and every layout closes up the room they took (star,
-      eyes, squares, WASD); on again restores them. Toggling in combat hides/shows the bars at once,
-      the spacing change follows after combat.
-- [ ] "Show keybinds" off hides the keybind text on all buttons (also after rebinding keys); on brings it back.
+- [ ] Turning off "Hide Blizzard's totem bar" during combat: the bar comes back when combat ends
+      (and stays hidden if it was turned back on before combat ended).
